@@ -8,7 +8,7 @@ A browser puzzle-platformer inspired by **Solomon's Key**. Play as a wizard who 
 python3 -m http.server 8765
 ```
 
-Open [http://localhost:8765](http://localhost:8765).
+Open [http://localhost:8765](http://localhost:8765). To watch the game play itself, open [demo.html](http://localhost:8765/demo.html), or `demo.html?from=13` to start at a later room.
 
 ## Controls
 
