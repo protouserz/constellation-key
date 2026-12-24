@@ -1,0 +1,10 @@
+{
+  "name": "constellation-key",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A wizard puzzle-platformer inspired by Solomon's Key.",
+  "scripts": {
+    "start": "python3 -m http.server 8765"
+  }
+}

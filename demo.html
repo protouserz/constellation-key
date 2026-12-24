@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Constellation Key: demo</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="css/style.css?v=big2" />
+    <style>
+      #caption {
+        min-height: 2.4em;
+        margin: 14px 0 0;
+        color: #ffd86b;
+        font: 26px/1.2 VT323, monospace;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="cabinet">
+      <header class="marquee">
+        <p class="eyebrow" id="rooms">Demo</p>
+        <h1>Constellation Key</h1>
+      </header>
+      <div class="screen-wrap">
+        <canvas id="game" width="512" height="456" aria-label="Constellation Key demo"></canvas>
+      </div>
+      <p id="caption" aria-live="polite">Press Enter or click the screen to watch.</p>
+      <p class="help">Mute M · <a href="index.html" style="color: inherit">Play the game yourself</a></p>
+    </div>
+    <script type="module">
+      import { createDemo, instrument, SEEDS } from "./js/demo.js?v=demo7";
+
+      // demo.html?from=5 starts at room 5.
+      const last = SEEDS.length;
+      const from = Math.min(last, Math.max(1, parseInt(new URLSearchParams(location.search).get("from"), 10) || 1));
+      document.getElementById("rooms").textContent = from === last ? `Demo: room ${last}` : `Demo: rooms ${from} to ${last}`;
+
+      const caption = document.getElementById("caption");
+      const send = (type, code) => window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
+      const demo = createDemo({
+        press: (code) => send("keydown", code),
+        release: (code) => send("keyup", code),
+        say: (text) => (caption.textContent = text),
+        startRoom: from - 1,
+        finished: (state) => {
+          const end = state === "win" ? "That's the last room." : "Out of lives.";
+          caption.textContent = `${end} Press Enter to play from room 1 yourself.`;
+        },
+      });
+      window.__demo = demo;
+
+      // Stop real key presses from steering the hero while the demo is running.
+      for (const type of ["keydown", "keyup"]) {
+        window.addEventListener(
+          type,
+          (e) => {
+            if (e.isTrusted && !demo.done && !["Enter", "KeyM"].includes(e.code)) e.stopImmediatePropagation();
+          },
+          true,
+        );
+      }
+
+      const source = await (await fetch("js/game.js", { cache: "no-store" })).text();
+      const code = instrument(source, (file) => new URL(`js/${file}`, location.href).href);
+      await import(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
+    </script>
+  </body>
+</html>

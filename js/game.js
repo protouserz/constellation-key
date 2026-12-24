@@ -1,0 +1,1478 @@
+import { LEVELS, parseLevel } from "./levels.js?v=big2";
+import { AudioBus } from "./audio.js?v=big2";
+import { roomTheme } from "./music.js?v=big2";
+import {
+  drawClone,
+  drawCrackedWall,
+  drawCreature,
+  drawDoorway,
+  drawFireball,
+  drawHero,
+  drawIcon,
+  drawPickup,
+  drawStatue,
+  drawStone,
+  drawWall,
+  drawWisp,
+  makeBackdrop,
+} from "./art.js?v=big2";
+
+const TILE = 32;
+const HUD_TOP = 44;
+const HUD_BOT = 28;
+// Rooms can be up to twice the usual 16 x 12, and the screen grows to match.
+let cols = 16;
+let rows = 12;
+let width = cols * TILE;
+let height = HUD_TOP + rows * TILE + HUD_BOT;
+
+const EMPTY = 0;
+const STONE = 1;
+const CEMENT = 2;
+
+const GRAVITY = 0.32;
+const MOVE = 1.55;
+const JUMP = -5.55;
+const MAX_FALL = 6.4;
+const COYOTE = 7;
+const MONEY_BAG = 2000;
+const ENEMY_SCORE = 150;
+// Enemies that walk on blocks, and so fall when a block is broken.
+const WALKERS = new Set(["walker", "kiln", "beetle"]);
+const BEETLE_WALK = 0.6;
+const BEETLE_CHARGE = 2.4;
+// The clone moves like the hero, a little slower, and takes three hits.
+const CLONE_HITS = 3;
+const CLONE_SPEED = 1.4;
+const CLONE_FIRE = 2;
+const CLONE_RELOAD = 240;
+// Frames before it can dodge again. Bait one dodge, and the next attack can land.
+const CLONE_WARY = 60;
+const CLONE_DAZE = 80;
+// Statues fire on a steady beat, glowing first. Nothing can destroy them.
+const STATUE_BEAT = 170;
+const STATUE_GLOW = 40;
+const STATUE_AIM = { "<": [-1, 0], ">": [1, 0], "^": [0, -1], v: [0, 1] };
+const CLOAK_TIME = 600;
+const COMET_POWER = 3;
+const MAX_FIRE = 5;
+
+const audio = new AudioBus();
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const touch = document.getElementById("touch");
+
+const keys = new Set();
+const pressed = new Set();
+
+const STATE = {
+  TITLE: "title",
+  PLAY: "play",
+  PAUSE: "pause",
+  DYING: "dying",
+  CLEAR: "clear",
+  OVER: "over",
+  WIN: "win",
+};
+
+let state = STATE.TITLE;
+let roomIndex = 0;
+let score = 0;
+let highScore = Number(localStorage.getItem("constellation-key-high") || 0);
+let lives = 3;
+let fairies = 0;
+let fire = 0;
+let comets = 0;
+let cloak = 0;
+let lastSeen = null;
+let timeLeft = 0;
+let timeAcc = 0;
+let hasKey = false;
+let tiles = [];
+let cracks = [];
+let hidden = [];
+let items = [];
+let enemies = [];
+let shots = [];
+let embers = [];
+let statues = [];
+let particles = [];
+let popups = [];
+let secretsFound = 0;
+let secretsTotal = 0;
+let fairy = null;
+let door = { x: 14, y: 10 };
+let player = null;
+let hintTimer = 0;
+let deathTimer = 0;
+let clearTimer = 0;
+let invuln = 0;
+let shake = 0;
+let stars = [];
+let frame = 0;
+let roomName = "";
+let roomHint = "";
+
+function resizeScreen(newCols, newRows) {
+  if (newCols === cols && newRows === rows) return;
+  cols = newCols;
+  rows = newRows;
+  width = cols * TILE;
+  height = HUD_TOP + rows * TILE + HUD_BOT;
+  canvas.width = width;
+  canvas.height = height;
+  const frameBox = canvas.closest(".screen-wrap");
+  frameBox.style.setProperty("--w", width);
+  frameBox.style.setProperty("--h", height);
+  frameBox.classList.toggle("big", cols > 16 || rows > 12);
+  makeStars();
+}
+
+function makeStars() {
+  stars = Array.from({ length: Math.round((cols * rows) / 4) }, () => ({
+    x: Math.random() * width,
+    y: Math.random() * (rows * TILE),
+    s: Math.random() * 1.6 + 0.4,
+    tw: Math.random() * Math.PI * 2,
+  }));
+}
+
+function solidAt(tx, ty, ghost = false) {
+  if (tx < 0 || ty < 0 || tx >= cols || ty >= rows) return true;
+  const t = tiles[ty][tx];
+  if (t === CEMENT) return true;
+  if (t === STONE && !ghost) return true;
+  return false;
+}
+
+function rectHits(x, y, w, h, ghost = false) {
+  const x0 = Math.floor(x / TILE);
+  const y0 = Math.floor(y / TILE);
+  const x1 = Math.floor((x + w - 0.001) / TILE);
+  const y1 = Math.floor((y + h - 0.001) / TILE);
+  for (let ty = y0; ty <= y1; ty++) {
+    for (let tx = x0; tx <= x1; tx++) {
+      if (solidAt(tx, ty, ghost)) return true;
+    }
+  }
+  return false;
+}
+
+function overlap(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+function burst(x, y, color, n = 10, speed = 2.2) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const v = Math.random() * speed + 0.4;
+    particles.push({
+      x,
+      y,
+      vx: Math.cos(a) * v,
+      vy: Math.sin(a) * v - 0.6,
+      life: 18 + Math.random() * 16,
+      color,
+      size: 2 + Math.random() * 2,
+    });
+  }
+}
+
+function addScore(n) {
+  score += n;
+  if (score > highScore) {
+    highScore = score;
+    localStorage.setItem("constellation-key-high", String(highScore));
+  }
+}
+
+function makeBody(tx, ty, speed) {
+  return {
+    x: tx * TILE + 7,
+    y: (ty + 1) * TILE - 28,
+    w: 18,
+    h: 28,
+    vx: 0,
+    vy: 0,
+    speed,
+    facing: 1,
+    grounded: false,
+    ducking: false,
+    coyote: 0,
+    wandPose: 0,
+    wandCool: 0,
+    fireCool: 0,
+    walk: 0,
+  };
+}
+
+function loadRoom(index, keepInvuln = false) {
+  const level = LEVELS[index];
+  const grid = parseLevel(level);
+  resizeScreen(grid[0].length, grid.length);
+  roomIndex = index;
+  roomName = level.name;
+  roomHint = level.hint;
+  hintTimer = 220;
+  timeLeft = level.time;
+  timeAcc = 0;
+  hasKey = false;
+  tiles = Array.from({ length: rows }, () => Array(cols).fill(EMPTY));
+  cracks = Array.from({ length: rows }, () => Array(cols).fill(0));
+  hidden = Array.from({ length: rows }, () => Array(cols).fill(null));
+  items = [];
+  enemies = [];
+  shots = [];
+  embers = [];
+  statues = [];
+  cloak = 0;
+  particles = [];
+  popups = [];
+  fairy = null;
+  door = { x: 14, y: 10 };
+  deathTimer = 0;
+  clearTimer = 0;
+  if (!keepInvuln) invuln = 50;
+
+  let spawn = { x: 1, y: 10 };
+
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const ch = grid[y][x];
+      if (ch === "#") tiles[y][x] = CEMENT;
+      else if (ch === "=") tiles[y][x] = STONE;
+      else if (ch === "P") spawn = { x, y };
+      else if (ch === "D") door = { x, y };
+      else if (ch === "K") items.push(makeItem("key", x, y));
+      else if (ch === "F") items.push(makeItem("fire", x, y));
+      else if (ch === "J") items.push(makeItem("jewel", x, y));
+      else if (ch === "B") items.push(makeItem("bell", x, y));
+      else if (ch === "V") items.push(makeItem("potion", x, y));
+      else if (ch === "M") items.push(makeItem("comet", x, y));
+      else if (STATUE_AIM[ch]) {
+        tiles[y][x] = CEMENT;
+        statues.push(makeStatue(x, y, STATUE_AIM[ch]));
+      }
+      else if (ch === "L") items.push(makeItem("life", x, y));
+      else if (ch === "h") hidden[y][x] = "jewel";
+      else if (ch === "f") hidden[y][x] = "fire";
+      else if (ch === "b") hidden[y][x] = "bell";
+      else if (ch === "l") hidden[y][x] = "life";
+      else if (ch === "S") enemies.push(makeEnemy("spark", x, y));
+      else if (ch === "W") enemies.push(makeEnemy("walker", x, y));
+      else if (ch === "E") enemies.push(makeEnemy("kiln", x, y));
+      else if (ch === "R") enemies.push(makeEnemy("beetle", x, y));
+      else if (ch === "G") enemies.push(makeEnemy("ghost", x, y));
+      else if (ch === "Y") enemies.push(makeEnemy("flyer", x, y));
+      else if (ch === "N") enemies.push(makeEnemy("nest", x, y));
+      else if (ch === "C") enemies.push(makeClone(x, y));
+    }
+  }
+
+  for (const [x, y, kind = "moneybag"] of level.secrets) hidden[y][x] = kind;
+  secretsFound = 0;
+  secretsTotal = hidden.flat().filter(Boolean).length;
+
+  player = makeBody(spawn.x, spawn.y, MOVE);
+}
+
+function makeItem(type, tx, ty) {
+  return {
+    type,
+    x: tx * TILE + 6,
+    y: ty * TILE + 6,
+    w: 20,
+    h: 20,
+    tx,
+    ty,
+    bob: Math.random() * Math.PI * 2,
+  };
+}
+
+function makeEnemy(type, tx, ty) {
+  const base = {
+    type,
+    x: tx * TILE + 4,
+    y: ty * TILE + 4,
+    w: 24,
+    h: 24,
+    vx: type === "spark" ? (Math.random() < 0.5 ? -1.35 : 1.35) : 0.7,
+    vy: type === "spark" ? (Math.random() < 0.5 ? -1.35 : 1.35) : 0,
+    dir: 1,
+    t: Math.random() * 60,
+    spawn: 90,
+    alive: true,
+  };
+  if (WALKERS.has(type)) {
+    base.h = type === "kiln" ? 28 : 22;
+    base.y = (ty + 1) * TILE - base.h;
+    base.vx = { walker: 0.65, kiln: 0.45, beetle: BEETLE_WALK }[type];
+    base.windup = 0;
+    base.rest = 40;
+    base.charging = false;
+  }
+  if (type === "ghost") {
+    base.w = 22;
+    base.h = 22;
+  }
+  if (type === "nest") {
+    base.w = 28;
+    base.h = 28;
+    base.x = tx * TILE + 2;
+    base.y = ty * TILE + 2;
+  }
+  return base;
+}
+
+// The beat starts at a different point for each statue, so they don't fire as one.
+function makeStatue(tx, ty, [dx, dy]) {
+  return { tx, ty, dx, dy, t: (tx * 37 + ty * 53) % (STATUE_BEAT - STATUE_GLOW - 20) };
+}
+
+function makeClone(tx, ty) {
+  const e = { ...makeBody(tx, ty, CLONE_SPEED), type: "clone", t: 0, alive: true, hits: CLONE_HITS, daze: 0, wary: 0, fire: CLONE_FIRE, reload: 0 };
+  e.facing = -1;
+  e.mind = cloneMind(e, 60);
+  return e;
+}
+
+function startGame() {
+  score = 0;
+  lives = 3;
+  fairies = 0;
+  fire = 0;
+  comets = 0;
+  loadRoom(0);
+  state = STATE.PLAY;
+}
+
+function wandTarget(a) {
+  const dir = a.facing;
+  const px = a.x + a.w / 2;
+  const col = Math.floor(px / TILE);
+  if (!a.ducking) return { tx: col + dir, ty: Math.floor((a.y + a.h / 2) / TILE) };
+
+  // Ducking aims down and forward, at floor level in front of the caster.
+  const ty = Math.floor((a.y + a.h - 1) / TILE) + 1;
+  // Leaning out over a ledge: fill the gap right beside it, not one further on.
+  const overhang = !solidAt(col, ty) && solidAt(col - dir, ty);
+  return { tx: overhang ? col : col + dir, ty };
+}
+
+// The caster never blocks a cell: useWand slides them clear of the new stone.
+function cellOccupied(tx, ty, caster) {
+  const box = { x: tx * TILE, y: ty * TILE, w: TILE, h: TILE };
+  if (items.some((it) => it.tx === tx && it.ty === ty)) return true;
+  if (door.x === tx && door.y === ty) return true;
+  if (fairy && overlap(fairy, box)) return true;
+  if (caster !== player && overlap(player, box)) return true;
+  if (enemies.some((e) => e !== caster && e.alive && overlap(e, box))) return true;
+  return false;
+}
+
+function useWand(a) {
+  if (a.wandCool > 0) return;
+  a.wandCool = 12;
+  a.wandPose = 10;
+  audio.wand();
+  if (!a.grounded) a.vy = Math.min(a.vy, 0.15);
+
+  const { tx, ty } = wandTarget(a);
+  if (tx < 0 || ty < 0 || tx >= cols || ty >= rows) return;
+  const t = tiles[ty][tx];
+  if (t === CEMENT) {
+    if (a === player && hitSecretWall(tx, ty)) return;
+    burst(tx * TILE + 16, ty * TILE + 16, "#8aa0c8", 6, 1.2);
+    return;
+  }
+  if (t === STONE) {
+    clearTile(tx, ty);
+    burst(tx * TILE + 16, ty * TILE + 16, "#e08a3c", 14, 2.6);
+    revealHidden(tx, ty);
+    return;
+  }
+  if (t === EMPTY && !cellOccupied(tx, ty, a)) {
+    // The caster's centre is in the neighbouring cell, so there is always room there.
+    if (overlap(a, { x: tx * TILE, y: ty * TILE, w: TILE, h: TILE })) {
+      if (a.facing > 0) a.x = tx * TILE - a.w - 0.01;
+      else a.x = (tx + 1) * TILE + 0.01;
+    }
+    tiles[ty][tx] = STONE;
+    cracks[ty][tx] = 0;
+    burst(tx * TILE + 16, ty * TILE + 16, "#f0c14a", 12, 2.1);
+  }
+}
+
+// Every broken block goes through here, so whatever stood on it falls.
+function clearTile(tx, ty) {
+  tiles[ty][tx] = EMPTY;
+  cracks[ty][tx] = 0;
+  for (const e of enemies) {
+    if (!e.alive || e.daze > 0 || (!WALKERS.has(e.type) && e.type !== "clone")) continue;
+    const col = Math.floor((e.x + e.w / 2) / TILE);
+    const footRow = Math.floor((e.y + e.h + 2) / TILE);
+    if (col !== tx || footRow !== ty) continue;
+    // Keep it inside the gap so it can't catch on the block next door.
+    e.x = Math.max(tx * TILE + 1, Math.min((tx + 1) * TILE - e.w - 1, e.x));
+    e.vy = Math.max(0, e.vy);
+    e.falling = true;
+  }
+}
+
+// Most enemies go down in one hit. The clone is dazed, and harmless, after each.
+function hitEnemy(e, damage = 1) {
+  if (!(e.hits > damage)) return defeatEnemy(e);
+  e.hits -= damage;
+  e.daze = CLONE_DAZE;
+  shake = Math.max(shake, 4);
+  audio.crack();
+  burst(e.x + e.w / 2, e.y + e.h / 2, "#b79cff", 14, 2.6);
+  popups.push({ x: e.x + e.w / 2, y: e.y - 8, text: `${e.hits} LEFT`, life: 50 });
+}
+
+function defeatEnemy(e) {
+  const points = e.type === "clone" ? ENEMY_SCORE * CLONE_HITS : ENEMY_SCORE;
+  e.alive = false;
+  addScore(points);
+  audio.kill();
+  burst(e.x + 12, e.y + 12, "#ffb347", 14, 2.6);
+  popups.push({ x: e.x + e.w / 2, y: e.y, text: `+${points}`, life: 45 });
+}
+
+// Walls never break, except a brick with something hidden behind it.
+// The first hit cracks it and the second opens it.
+function hitSecretWall(tx, ty) {
+  if (tiles[ty][tx] !== CEMENT || !hidden[ty][tx]) return false;
+  cracks[ty][tx] += 1;
+  audio.crack();
+  shake = Math.max(shake, 3);
+  burst(tx * TILE + 16, ty * TILE + 16, "#9aa6d0", 12, 2);
+  if (cracks[ty][tx] >= 2) {
+    clearTile(tx, ty);
+    revealHidden(tx, ty);
+  }
+  return true;
+}
+
+function revealHidden(tx, ty) {
+  const kind = hidden[ty][tx];
+  if (!kind) return;
+  hidden[ty][tx] = null;
+  items.push(makeItem(kind, tx, ty));
+  secretsFound += 1;
+  audio.secret();
+  burst(tx * TILE + 16, ty * TILE + 16, "#9be7ff", 10, 1.8);
+}
+
+function headbutt(a) {
+  const top = a.y;
+  const x0 = Math.floor((a.x + 3) / TILE);
+  const x1 = Math.floor((a.x + a.w - 3) / TILE);
+  const ty = Math.floor((top - 0.1) / TILE);
+  for (let tx = x0; tx <= x1; tx++) {
+    if (ty < 0 || tx < 0 || tx >= cols) continue;
+    if (a === player && hitSecretWall(tx, ty)) {
+      a.vy = 1.6;
+      break;
+    }
+    if (tiles[ty][tx] !== STONE) continue;
+    cracks[ty][tx] += 1;
+    audio.crack();
+    burst(tx * TILE + 16, ty * TILE + 28, "#d9a066", 8, 1.6);
+    if (cracks[ty][tx] >= 2) {
+      clearTile(tx, ty);
+      revealHidden(tx, ty);
+      burst(tx * TILE + 16, ty * TILE + 16, "#e08a3c", 14, 2.4);
+    }
+    a.vy = 1.6;
+    shake = Math.max(shake, 3);
+    break;
+  }
+}
+
+function shootFire() {
+  if (player.fireCool > 0 || fire + comets <= 0) return;
+  // A comet goes first when there is one.
+  const comet = comets > 0;
+  if (comet) comets -= 1;
+  else fire -= 1;
+  player.fireCool = 18;
+  audio.fire();
+  shots.push({
+    x: player.facing > 0 ? player.x + player.w : player.x - 10,
+    y: player.y + (player.ducking ? 6 : 8),
+    w: 12,
+    h: 12,
+    vx: player.facing * 4.1,
+    life: 70,
+    comet,
+    power: comet ? COMET_POWER : 1,
+  });
+}
+
+function killPlayer() {
+  if (invuln > 0 || state !== STATE.PLAY) return;
+  state = STATE.DYING;
+  deathTimer = 70;
+  shake = 10;
+  audio.death();
+  burst(player.x + 9, player.y + 14, "#f0c14a", 22, 3.2);
+}
+
+function collectItem(it) {
+  if (it.type === "key") {
+    hasKey = true;
+    addScore(1000);
+    audio.key();
+  } else if (it.type === "fire") {
+    fire = Math.min(MAX_FIRE - comets, fire + 1);
+    addScore(100);
+    audio.collect();
+  } else if (it.type === "comet") {
+    comets = Math.min(MAX_FIRE, comets + 1);
+    fire = Math.min(MAX_FIRE - comets, fire);
+    addScore(500);
+    audio.treasure();
+    popups.push({ x: it.x + it.w / 2, y: it.y, text: "COMET", life: 60 });
+  } else if (it.type === "potion") {
+    cloak = CLOAK_TIME;
+    lastSeen = { x: player.x, y: player.y, w: player.w, h: player.h };
+    addScore(500);
+    audio.cloak();
+    popups.push({ x: it.x + it.w / 2, y: it.y, text: "INVISIBLE", life: 60 });
+  } else if (it.type === "jewel") {
+    addScore(400);
+    audio.collect();
+  } else if (it.type === "moneybag") {
+    addScore(MONEY_BAG);
+    audio.treasure();
+    popups.push({ x: it.x + it.w / 2, y: it.y, text: `+${MONEY_BAG}`, life: 60 });
+  } else if (it.type === "bell") {
+    addScore(300);
+    audio.fairy();
+    fairy = {
+      x: door.x * TILE + 6,
+      y: door.y * TILE + 4,
+      w: 18,
+      h: 18,
+      t: 0,
+    };
+  } else if (it.type === "life") {
+    lives += 1;
+    audio.collect();
+  }
+  burst(it.x + 10, it.y + 10, "#fff4c2", 10, 2);
+}
+
+// Moves the hero, or the clone, from the same set of button presses.
+function moveBody(a, input) {
+  const { left, right, down } = input;
+
+  if (down && a.grounded && !a.ducking) {
+    a.y += 12;
+    a.h = 16;
+    a.ducking = true;
+  } else if (a.ducking && !down) {
+    const standY = a.y + a.h - 28;
+    if (!rectHits(a.x, standY, a.w, 28)) {
+      a.y = standY;
+      a.h = 28;
+      a.ducking = false;
+    }
+  }
+
+  if (a.ducking) {
+    a.vx = left ? -0.7 : right ? 0.7 : 0;
+  } else {
+    a.vx = left ? -a.speed : right ? a.speed : 0;
+  }
+  if (left) a.facing = -1;
+  if (right) a.facing = 1;
+
+  if (a.grounded) a.coyote = COYOTE;
+  else a.coyote = Math.max(0, a.coyote - 1);
+
+  if (input.jump && a.coyote > 0 && !down) {
+    a.vy = JUMP;
+    a.grounded = false;
+    a.coyote = 0;
+    audio.jump();
+  }
+
+  if (input.wand) useWand(a);
+  if (input.fire) (a === player ? shootFire : cloneFire)(a);
+
+  a.vy = Math.min(MAX_FALL, a.vy + GRAVITY);
+
+  a.x += a.vx;
+  if (rectHits(a.x, a.y, a.w, a.h)) {
+    if (a.vx > 0) a.x = Math.floor((a.x + a.w) / TILE) * TILE - a.w - 0.01;
+    else if (a.vx < 0) a.x = Math.floor(a.x / TILE) * TILE + TILE + 0.01;
+    a.vx = 0;
+  }
+
+  const prevVy = a.vy;
+  a.y += a.vy;
+  a.grounded = false;
+  if (rectHits(a.x, a.y, a.w, a.h)) {
+    if (prevVy > 0) {
+      a.y = Math.floor((a.y + a.h) / TILE) * TILE - a.h - 0.01;
+      a.grounded = true;
+      a.vy = 0;
+    } else if (prevVy < 0) {
+      a.y = Math.floor(a.y / TILE) * TILE + TILE + 0.01;
+      headbutt(a);
+      if (a.vy < 0) a.vy = 0;
+    } else {
+      a.vy = 0;
+    }
+  }
+
+  a.x = Math.max(0, Math.min(width - a.w, a.x));
+
+  if (Math.abs(a.vx) > 0.1 && a.grounded) a.walk += 0.25;
+  if (a.wandPose > 0) a.wandPose--;
+  if (a.wandCool > 0) a.wandCool--;
+  if (a.fireCool > 0) a.fireCool--;
+}
+
+function updatePlayer() {
+  const either = (set, ...codes) => codes.some((c) => set.has(c));
+  moveBody(player, {
+    left: either(keys, "ArrowLeft", "KeyA"),
+    right: either(keys, "ArrowRight", "KeyD"),
+    down: either(keys, "ArrowDown", "KeyS"),
+    jump: either(pressed, "ArrowUp", "KeyW", "Space"),
+    wand: either(pressed, "KeyZ", "KeyJ"),
+    fire: either(pressed, "KeyX", "KeyK"),
+  });
+  if (player.y > rows * TILE + 20) killPlayer();
+  if (invuln > 0) invuln--;
+  if (cloak > 0) cloak--;
+
+  for (const it of items) {
+    it.bob += 0.12;
+    if (overlap(player, it)) {
+      collectItem(it);
+      it.taken = true;
+    }
+  }
+  items = items.filter((it) => !it.taken);
+
+  if (fairy) {
+    fairy.t += 1;
+    const tx = player.x + player.w / 2;
+    const ty = player.y + player.h / 2;
+    fairy.x += Math.sign(tx - (fairy.x + 9)) * 0.85;
+    fairy.y += Math.sign(ty - (fairy.y + 9)) * 0.7 + Math.sin(fairy.t / 8) * 0.4;
+    if (overlap(player, fairy)) {
+      fairies += 1;
+      addScore(500);
+      audio.fairy();
+      burst(fairy.x + 9, fairy.y + 9, "#ffd6f5", 12, 2);
+      fairy = null;
+      if (fairies > 0 && fairies % 10 === 0) lives += 1;
+    }
+  }
+
+  const doorBox = { x: door.x * TILE + 2, y: door.y * TILE, w: 28, h: 32 };
+  if (hasKey && overlap(player, doorBox)) {
+    state = STATE.CLEAR;
+    clearTimer = 110;
+    addScore(timeLeft * 10);
+  }
+}
+
+function moveWalker(e) {
+  e.vy = Math.min(MAX_FALL, e.vy + GRAVITY);
+  if (e.falling) {
+    // Its block was broken: drop straight down and break on landing.
+    e.y += e.vy;
+    if (rectHits(e.x, e.y, e.w, e.h)) {
+      e.y = Math.floor((e.y + e.h) / TILE) * TILE - e.h - 0.01;
+      defeatEnemy(e);
+    }
+    return;
+  }
+  e.x += e.vx;
+  if (rectHits(e.x, e.y, e.w, e.h)) {
+    e.x -= e.vx;
+    e.vx *= -1;
+  }
+  e.y += e.vy;
+  if (rectHits(e.x, e.y, e.w, e.h)) {
+    if (e.vy > 0) {
+      e.y = Math.floor((e.y + e.h) / TILE) * TILE - e.h - 0.01;
+      e.vy = 0;
+      const aheadX = e.vx > 0 ? e.x + e.w + 2 : e.x - 2;
+      const footY = e.y + e.h + 2;
+      if (!solidAt(Math.floor(aheadX / TILE), Math.floor(footY / TILE))) e.vx *= -1;
+    } else {
+      e.y -= e.vy;
+      e.vy = 0;
+    }
+  }
+}
+
+// Where enemies think the hero is. A cloaked hero leaves them only the last place
+// they saw.
+const quarry = () => (cloak > 0 ? lastSeen : player);
+
+// True when the hero is ahead of this enemy on its own row with nothing between.
+function canSee(e) {
+  if (cloak > 0) return false;
+  const row = Math.floor((e.y + e.h / 2) / TILE);
+  if (Math.floor((player.y + player.h / 2) / TILE) !== row) return false;
+  const from = e.x + e.w / 2;
+  const to = player.x + player.w / 2;
+  if ((to - from) * e.vx <= 0) return false;
+  const a = Math.floor(Math.min(from, to) / TILE);
+  const b = Math.floor(Math.max(from, to) / TILE);
+  for (let tx = a; tx <= b; tx++) if (solidAt(tx, row)) return false;
+  return true;
+}
+
+function noticeHero(e, windup) {
+  e.windup = windup;
+  audio.alert();
+  popups.push({ x: e.x + e.w / 2, y: e.y - 2, text: "!", life: windup });
+}
+
+// Stops when it sees the hero, glows, then spits an ember.
+function moveKiln(e) {
+  if (e.falling) return moveWalker(e);
+  if (e.windup > 0) {
+    e.windup -= 1;
+    if (e.windup === 0) {
+      const dir = Math.sign(e.vx);
+      const row = Math.floor((e.y + e.h / 2) / TILE);
+      // Head height: it hits a standing hero and passes over a ducking one.
+      embers.push({
+        ember: true,
+        x: dir > 0 ? e.x + e.w : e.x - 12,
+        y: row * TILE + 5,
+        w: 12,
+        h: 8,
+        vx: dir * 2.6,
+        life: 240,
+      });
+      e.rest = 110;
+      audio.ember();
+    }
+    return;
+  }
+  moveWalker(e);
+  if (e.rest > 0) e.rest -= 1;
+  else if (canSee(e)) noticeHero(e, 32);
+}
+
+// Paws the ground when it sees the hero, then charges until something stops it.
+function moveBeetle(e) {
+  if (e.falling) return moveWalker(e);
+  if (e.windup > 0) {
+    e.windup -= 1;
+    if (e.windup === 0) {
+      e.charging = true;
+      e.vx = Math.sign(e.vx) * BEETLE_CHARGE;
+      audio.charge();
+    }
+    return;
+  }
+  if (!e.charging && e.rest > 0) {
+    e.rest -= 1;
+    if (e.dazed) return;
+  }
+  e.dazed = false;
+  const before = Math.sign(e.vx);
+  moveWalker(e);
+  if (e.charging) {
+    // Hit a wall or reached an edge: turn round and catch its breath.
+    if (Math.sign(e.vx) !== before) {
+      e.charging = false;
+      e.dazed = true;
+      e.rest = 50;
+      e.vx = -before * BEETLE_WALK;
+      burst(e.x + (before > 0 ? e.w : 0), e.y + e.h - 4, "#c9c6f2", 6, 1.4);
+    }
+  } else if (e.rest <= 0 && canSee(e)) noticeHero(e, 26);
+}
+
+function moveSpark(e) {
+  const nx = e.x + e.vx;
+  const ny = e.y + e.vy;
+  if (rectHits(nx, e.y, e.w, e.h)) e.vx *= -1;
+  else e.x = nx;
+  if (rectHits(e.x, ny, e.w, e.h)) e.vy *= -1;
+  else e.y = ny;
+}
+
+function moveFlyer(e) {
+  e.t += 1;
+  e.x += e.vx;
+  if (rectHits(e.x, e.y, e.w, e.h)) {
+    e.x -= e.vx;
+    e.vx *= -1;
+  }
+  e.y += Math.sin(e.t / 12) * 0.7;
+  if (rectHits(e.x, e.y, e.w, e.h)) e.y -= Math.sin(e.t / 12) * 0.7;
+}
+
+function moveGhost(e) {
+  const target = quarry();
+  const tx = target.x + target.w / 2;
+  const ty = target.y + target.h / 2;
+  const dx = Math.sign(tx - (e.x + e.w / 2)) * 0.48;
+  const dy = Math.sign(ty - (e.y + e.h / 2)) * 0.38;
+  if (!rectHits(e.x + dx, e.y, e.w, e.h, true)) e.x += dx;
+  if (!rectHits(e.x, e.y + dy, e.w, e.h, true)) e.y += dy;
+}
+
+// Head height, like a kiln's ember: it passes over a ducking hero.
+function cloneFire(e) {
+  if (e.fire <= 0) return;
+  e.fire -= 1;
+  embers.push({
+    ember: true,
+    x: e.facing > 0 ? e.x + e.w : e.x - 12,
+    y: e.y + 1,
+    w: 12,
+    h: 8,
+    vx: e.facing * 3.3,
+    life: 200,
+  });
+  e.fireCool = 36;
+  audio.ember();
+}
+
+function moveClone(e) {
+  if (e.fire < CLONE_FIRE && ++e.reload >= CLONE_RELOAD) {
+    e.reload = 0;
+    e.fire += 1;
+  }
+  if (e.wary > 0) e.wary -= 1;
+  if (e.falling) {
+    e.vy = Math.min(MAX_FALL, e.vy + GRAVITY);
+    e.y += e.vy;
+    if (rectHits(e.x, e.y, e.w, e.h)) {
+      e.y = Math.floor((e.y + e.h) / TILE) * TILE - e.h - 0.01;
+      e.vy = 0;
+      e.falling = false;
+      hitEnemy(e);
+    }
+  } else if (e.daze > 0) {
+    e.daze -= 1;
+    moveBody(e, {});
+    if (e.daze === 0) e.mind = cloneMind(e);
+  } else {
+    const dodge = e.wary <= 0 && e.grounded && cloneDodge(e);
+    if (dodge) {
+      e.mind = dodge;
+      e.wary = CLONE_WARY;
+    } else if (!e.grounded) e.mind = cloneMidairBlock(e) || e.mind;
+    let step = e.mind.next();
+    if (step.done) {
+      e.mind = cloneMind(e);
+      step = e.mind.next();
+    }
+    moveBody(e, step.value);
+  }
+}
+
+// What the clone can see and do, shared by its hunting and its dodging.
+function cloneMoves(e) {
+  const centre = (b) => b.x + b.w / 2;
+  const colOf = (b) => Math.floor(centre(b) / TILE);
+  const rowOf = (b) => Math.floor((b.y + b.h - 1) / TILE);
+  const at = (x, y) => (solidAt(x, y) ? (tiles[y]?.[x] ?? CEMENT) : EMPTY);
+  const press = (dir) => (dir > 0 ? { right: true } : { left: true });
+
+  function* hold(input, frames) {
+    for (let i = 0; i < frames; i++) yield input;
+  }
+  function* land() {
+    yield {};
+    for (let i = 0; i < 90 && !e.grounded; i++) yield {};
+  }
+  function* face(dir) {
+    if (e.facing !== dir) yield press(dir);
+  }
+  function* walkTo(col) {
+    const x = col * TILE + TILE / 2;
+    for (let i = 0; i < 50 && Math.abs(centre(e) - x) > 1.5; i++) yield press(x - centre(e));
+    yield* land();
+  }
+  function* cast(dir, down = false) {
+    yield* face(dir);
+    yield* hold({ down }, 8);
+    yield { down, wand: true };
+    yield* hold({ down }, 12);
+    if (down) yield* hold({}, 2);
+  }
+  function* jumpCast(dir) {
+    yield* face(dir);
+    yield { jump: true };
+    yield* hold({}, 6);
+    yield { wand: true };
+    yield* land();
+  }
+  return { centre, colOf, rowOf, at, press, hold, land, face, walkTo, cast, jumpCast };
+}
+
+// Looks for a fireball coming at the clone, or an attempt to drop it, and returns
+// the moves that avoid it. Returns null when there is nothing to dodge.
+function cloneDodge(e) {
+  const { centre, colOf, rowOf, at, press, hold, face, walkTo } = cloneMoves(e);
+  const col = colOf(e);
+  const row = rowOf(e);
+
+  function* jump(dir = 0, target = null) {
+    yield { jump: true, ...(dir && press(dir)) };
+    for (let i = 0; i < 60 && !e.grounded; i++) {
+      const there = target !== null && (target * TILE + TILE / 2 - centre(e)) * dir < 2;
+      yield dir && !there ? press(dir) : {};
+    }
+  }
+  function* block(dir) {
+    yield* face(dir);
+    yield { wand: true };
+    yield* hold({}, 16);
+  }
+  const headroom = at(col, row - 1) === EMPTY;
+  for (const s of shots) {
+    const away = Math.abs(centre(e) - (s.x + s.w / 2));
+    const level = s.y < e.y + e.h && s.y + s.h > e.y;
+    // It needs a moment to notice, so a shot from close up still hits.
+    if (!level || (centre(e) - s.x) * s.vx <= 0 || s.life > 65) continue;
+    const dir = -Math.sign(s.vx);
+    if (headroom && away < 44) return jump();
+    if (!headroom && away > 28 && away < 130 && e.wandCool <= 0 && at(col + dir, row) === EMPTY) return block(dir);
+  }
+
+  if (at(col, row + 1) !== STONE) return null;
+  const gap = centre(quarry()) - centre(e);
+  const seen = cloak <= 0;
+  const ducking = seen && player.ducking && rowOf(player) === row && Math.abs(gap) < 60 && gap * player.facing < 0;
+  if (ducking && headroom) return jump(-Math.sign(gap));
+  const below = seen && rowOf(player) === row + 2 && colOf(player) === col;
+  if (below || cracks[row + 1][col] > 0) {
+    const first = -Math.sign(gap) || e.facing;
+    const safe = (dir) => at(col + dir, row) === EMPTY && at(col + dir, row + 1) !== EMPTY && !cracks[row + 1][col + dir];
+    const dir = [first, -first].find(safe);
+    if (dir) return headroom && at(col + dir, row - 1) === EMPTY ? jump(dir, col + dir) : walkTo(col + dir);
+  }
+  return null;
+}
+
+// A second fireball can catch it as it lands, so half the time it raises a block.
+function cloneMidairBlock(e) {
+  const { centre, colOf, at, hold, land, face } = cloneMoves(e);
+  const row = Math.floor((e.y + e.h / 2) / TILE);
+  const shot = shots.find(
+    (s) => !s.judged && s.life <= 65 && Math.floor((s.y + s.h / 2) / TILE) === row && (centre(e) - s.x) * s.vx > 0 && Math.abs(centre(e) - s.x) < 90,
+  );
+  if (!shot || e.vy < 0 || e.wandCool > 0) return null;
+  shot.judged = true;
+  const dir = -Math.sign(shot.vx);
+  if (Math.random() < 0.5 || at(colOf(e) + dir, row) !== EMPTY) return null;
+  return (function* () {
+    yield* face(dir);
+    yield { wand: true };
+    yield* land();
+    yield* hold({}, 6);
+  })();
+}
+
+// Decides which buttons the clone presses each frame. It hunts the hero: building
+// steps to climb, digging to get down, bridging gaps, mending cracked blocks
+// before it steps on them and shooting along a clear row.
+function* cloneMind(e, rest = 0) {
+  const { centre, colOf, rowOf, at, press, hold, land, face, walkTo, cast, jumpCast } = cloneMoves(e);
+
+  function* climb(dir, col, row) {
+    if (at(col, row - 1) === STONE) {
+      // Break the block overhead, just as the hero does.
+      yield { jump: true };
+      yield* land();
+      return;
+    }
+    if (at(col + dir, row) === EMPTY) yield* cast(dir);
+    if (at(col + dir, row - 1) === STONE) yield* jumpCast(dir);
+    if (at(col + dir, row) === EMPTY || at(col + dir, row - 1) !== EMPTY) return;
+    yield { jump: true, ...press(dir) };
+    yield* walkTo(col + dir);
+  }
+
+  yield* hold({}, rest);
+  let turn = -1;
+  for (;;) {
+    yield* land();
+    const col = colOf(e);
+    const row = rowOf(e);
+    const heroRow = rowOf(quarry());
+    const gap = colOf(quarry()) - col;
+    const near = Math.sign(centre(quarry()) - centre(e)) || turn;
+
+    let clear = heroRow === row;
+    for (let x = Math.min(col, col + gap); clear && x <= Math.max(col, col + gap); x++) clear = at(x, row) === EMPTY;
+    if (clear && cloak <= 0 && e.fire > 0 && e.fireCool <= 0 && Math.abs(gap) >= 2) {
+      yield* face(near);
+      audio.alert();
+      popups.push({ x: centre(e), y: e.y - 12, text: "!", life: 20 });
+      yield* hold({}, 20);
+      yield { fire: true };
+      yield* hold({}, 12);
+      continue;
+    }
+
+    // Straight above or below, keep going one way until a wall turns it round.
+    let dir = gap === 0 && heroRow !== row ? turn : near;
+    if (at(col + dir, row) === CEMENT) dir = -dir;
+    turn = dir;
+
+    if (heroRow < row) yield* climb(dir, col, row);
+    else if (at(col + dir, row) === STONE) {
+      yield* hold({}, 16);
+      yield* cast(dir);
+    } else {
+      const below = at(col + dir, row + 1);
+      const far = Math.abs(gap);
+      // The safe way down is a few tiles off, with a fireball ready for the landing.
+      // Digging right over the hero is risky, so only when it could still leap clear.
+      const ambush = e.fire > 0 && far >= 3 && far <= 5;
+      const dig = heroRow > row && below === STONE && (ambush || (far <= 1 && e.wary <= 0));
+      if (heroRow === row + 2 && at(col, row + 1) === STONE && e.wary > 0 && far <= 2) {
+        // Not ready to dodge: keep out from over the hero for now.
+        const back = -near;
+        if (at(col + back, row) === EMPTY && at(col + back, row + 1) !== EMPTY) yield* walkTo(col + back);
+        continue;
+      }
+      const bridge = heroRow === row && below === EMPTY;
+      const mend = below === STONE && cracks[row + 1][col + dir] > 0;
+      if (dig || bridge || mend) yield* cast(dir, true);
+      if (mend && !dig) yield* cast(dir, true);
+      yield* walkTo(col + dir);
+    }
+  }
+}
+
+// Horizontal shots fly at head height, so they pass over a ducking hero.
+function updateStatues() {
+  for (const o of statues) {
+    o.t += 1;
+    if (o.t < STATUE_BEAT) continue;
+    o.t = 0;
+    const w = o.dx ? 12 : 8;
+    const h = o.dx ? 8 : 12;
+    const x = o.dx ? (o.dx > 0 ? (o.tx + 1) * TILE : o.tx * TILE - w) : o.tx * TILE + 12;
+    const y = o.dy ? (o.dy > 0 ? (o.ty + 1) * TILE : o.ty * TILE - h) : o.ty * TILE + 5;
+    embers.push({ ember: true, x, y, w, h, vx: o.dx * 2.6, vy: o.dy * 2.6, life: 420 });
+    audio.statue();
+  }
+}
+
+function updateEnemies() {
+  for (const e of enemies) {
+    if (!e.alive) continue;
+    e.t += 1;
+    if (e.type === "spark") moveSpark(e);
+    else if (e.type === "walker") moveWalker(e);
+    else if (e.type === "kiln") moveKiln(e);
+    else if (e.type === "beetle") moveBeetle(e);
+    else if (e.type === "flyer") moveFlyer(e);
+    else if (e.type === "ghost") moveGhost(e);
+    else if (e.type === "clone") moveClone(e);
+    else if (e.type === "nest") {
+      e.spawn -= 1;
+      const sparks = enemies.filter((o) => o.alive && o.type === "spark").length;
+      if (e.spawn <= 0 && sparks < 6) {
+        e.spawn = 200;
+        enemies.push(makeEnemy("spark", Math.floor(e.x / TILE), Math.floor(e.y / TILE)));
+        burst(e.x + 14, e.y + 14, "#ff7a3c", 8, 1.8);
+      }
+    }
+
+    // A falling or dazed enemy can't hurt the hero.
+    if (e.type !== "nest" && e.alive && !e.falling && !(e.daze > 0) && invuln <= 0 && overlap(player, e)) killPlayer();
+  }
+
+  for (const s of shots) {
+    s.x += s.vx;
+    s.life -= 1;
+    if (rectHits(s.x, s.y, s.w, s.h) || s.life <= 0) s.dead = true;
+    for (const e of enemies) {
+      if (s.dead || !e.alive || e.type === "nest" || (e.type === "clone" && e.falling) || e.daze > 0) continue;
+      if (overlap(s, e)) {
+        // A comet carries on until it has done all its damage.
+        const damage = Math.min(s.power, e.hits ?? 1);
+        s.power -= damage;
+        s.dead = s.power <= 0;
+        hitEnemy(e, damage);
+      }
+    }
+    if (fairy && overlap(s, fairy)) {
+      fairy = null;
+      s.dead = true;
+    }
+  }
+  for (const s of embers) {
+    s.x += s.vx;
+    s.y += s.vy ?? 0;
+    s.life -= 1;
+    if (rectHits(s.x, s.y, s.w, s.h) || s.life <= 0) {
+      s.dead = true;
+      burst(s.x + 6, s.y + 4, "#ff4f7a", 6, 1.4);
+      continue;
+    }
+    const blocked = shots.find((o) => !o.dead && overlap(o, s));
+    if (blocked) {
+      blocked.dead = true;
+      s.dead = true;
+      burst(s.x + 6, s.y + 4, "#ffd86b", 8, 1.8);
+    } else if (invuln <= 0 && overlap(player, s)) {
+      s.dead = true;
+      killPlayer();
+    }
+  }
+  embers = embers.filter((s) => !s.dead);
+  shots = shots.filter((s) => !s.dead);
+  enemies = enemies.filter((e) => e.alive || e.type === "nest");
+}
+
+function updateParticles() {
+  for (const p of particles) {
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vy += 0.08;
+    p.life -= 1;
+  }
+  particles = particles.filter((p) => p.life > 0);
+  for (const p of popups) {
+    p.y -= 0.5;
+    p.life -= 1;
+  }
+  popups = popups.filter((p) => p.life > 0);
+  if (shake > 0) shake--;
+}
+
+function updatePlay() {
+  updatePlayer();
+  if (state !== STATE.PLAY) return;
+  updateStatues();
+  updateEnemies();
+  updateParticles();
+  timeAcc += 1;
+  if (timeAcc >= 60) {
+    timeAcc = 0;
+    timeLeft -= 1;
+    if (timeLeft <= 0) killPlayer();
+  }
+  if (hintTimer > 0) hintTimer--;
+}
+
+function currentMusic() {
+  if (state === STATE.PLAY) return roomTheme(roomIndex);
+  if (state === STATE.CLEAR) return "clear";
+  if (state === STATE.OVER) return "over";
+  if (state === STATE.WIN) return "win";
+  return null;
+}
+
+function update() {
+  frame++;
+  if (state === STATE.PLAY) updatePlay();
+  else if (state === STATE.DYING) {
+    updateParticles();
+    deathTimer--;
+    if (deathTimer <= 0) {
+      lives -= 1;
+      if (lives <= 0) state = STATE.OVER;
+      else {
+        loadRoom(roomIndex, true);
+        invuln = 80;
+        state = STATE.PLAY;
+      }
+    }
+  } else if (state === STATE.CLEAR) {
+    updateParticles();
+    clearTimer--;
+    // Let the room-clear tune finish before the next room starts.
+    if (clearTimer <= 0 && !audio.jingleActive) {
+      if (roomIndex >= LEVELS.length - 1) state = STATE.WIN;
+      else {
+        loadRoom(roomIndex + 1);
+        state = STATE.PLAY;
+      }
+    }
+  }
+  pressed.clear();
+  audio.playMusic(currentMusic());
+}
+
+const backdrops = new Map();
+
+function drawBackdrop(top, height, seed) {
+  const key = `${seed}:${height}`;
+  if (!backdrops.has(key)) backdrops.set(key, makeBackdrop(width, height, seed));
+  ctx.drawImage(backdrops.get(key), 0, top);
+}
+
+function drawStars() {
+  for (const s of stars) {
+    const glow = Math.sin(frame / 24 + s.tw);
+    if (glow < -0.2) continue;
+    ctx.fillStyle = glow > 0.7 ? "#fffbe6" : "#8f8ccc";
+    ctx.fillRect(Math.floor(s.x / 2) * 2, HUD_TOP + Math.floor(s.y / 2) * 2, 2, 2);
+  }
+}
+
+function drawTile(tx, ty) {
+  const t = tiles[ty][tx];
+  if (t === EMPTY || statues.some((o) => o.tx === tx && o.ty === ty)) return;
+  const x = tx * TILE;
+  const y = HUD_TOP + ty * TILE;
+  if (t === CEMENT) {
+    const openTop = ty > 0 && tiles[ty - 1][tx] !== CEMENT;
+    if (cracks[ty][tx] > 0) drawCrackedWall(ctx, x, y);
+    else drawWall(ctx, x, y, openTop, (tx * 3 + ty * 5) % 2);
+  } else {
+    drawStone(ctx, x, y, cracks[ty][tx] > 0);
+  }
+}
+
+function drawEntities() {
+  drawDoorway(ctx, door.x * TILE, HUD_TOP + door.y * TILE, hasKey);
+  for (const o of statues) drawStatue(ctx, o, HUD_TOP, STATUE_BEAT - o.t < STATUE_GLOW || o.t < 8);
+  for (const e of enemies) if (e.alive && e.type === "nest") drawCreature(ctx, e, HUD_TOP);
+  for (const it of items) drawPickup(ctx, it, HUD_TOP);
+  for (const e of enemies) {
+    if (!e.alive || e.type === "nest") continue;
+    if (e.type === "clone") drawClone(ctx, e, HUD_TOP, frame);
+    else drawCreature(ctx, e, HUD_TOP);
+  }
+  for (const s of shots) drawFireball(ctx, s, HUD_TOP);
+  for (const s of embers) drawFireball(ctx, s, HUD_TOP);
+  if (fairy) drawWisp(ctx, fairy, HUD_TOP);
+}
+
+function drawPlayer() {
+  if (state === STATE.DYING && Math.floor(deathTimer / 4) % 2 === 0) return;
+  if (state === STATE.PLAY && invuln > 0 && Math.floor(invuln / 4) % 2 === 0) return;
+  if (cloak <= 0) return drawHero(ctx, player, HUD_TOP, frame);
+  // Faint while cloaked, flickering for the last two seconds, with a time bar.
+  ctx.globalAlpha = cloak < 120 && Math.floor(cloak / 8) % 2 ? 0.85 : 0.4;
+  drawHero(ctx, player, HUD_TOP, frame);
+  ctx.globalAlpha = 1;
+  const x = Math.round(player.x + player.w / 2 - 16);
+  const y = Math.round(HUD_TOP + player.y + player.h - 42);
+  ctx.fillStyle = "#120e24";
+  ctx.fillRect(x - 2, y - 2, 36, 8);
+  ctx.fillStyle = "#7fe8ff";
+  ctx.fillRect(x, y, Math.ceil((32 * cloak) / CLOAK_TIME), 4);
+}
+
+function drawSound(x, y) {
+  ctx.font = `${width > 700 ? 24 : 18}px VT323, monospace`;
+  ctx.fillStyle = audio.muted ? "#ff7d62" : "#c9c6f2";
+  ctx.fillText(audio.muted ? "SND OFF" : "SND ON", x, y);
+}
+
+function drawHud() {
+  // Spread the readouts across wider rooms.
+  const at = (x) => Math.round((x * width) / 512);
+  const pixel = `${width > 700 ? 14 : 10}px 'Press Start 2P', monospace`;
+  const plain = `${width > 700 ? 24 : 18}px VT323, monospace`;
+  ctx.fillStyle = "#120e24";
+  ctx.fillRect(0, 0, width, HUD_TOP);
+  ctx.fillRect(0, height - HUD_BOT, width, HUD_BOT);
+  ctx.fillStyle = "#ffd86b";
+  ctx.font = pixel;
+  ctx.fillText(`SCORE ${String(score).padStart(6, "0")}`, 10, 18);
+  ctx.fillText(`ROOM ${String(roomIndex + 1).padStart(2, "0")}`, at(196), 18);
+  ctx.fillStyle = timeLeft <= 20 ? "#ff7d62" : "#ffd86b";
+  ctx.fillText(`TIME ${String(Math.max(0, timeLeft)).padStart(3, "0")}`, at(320), 18);
+  ctx.fillStyle = "#ffd86b";
+  drawIcon(ctx, "life", at(440), 4);
+  ctx.fillText(`x${lives}`, at(440) + 28, 18);
+  ctx.font = plain;
+  ctx.fillStyle = "#c9c6f2";
+  ctx.fillText(roomName, 10, width > 700 ? 39 : 36);
+  ctx.fillText("FIRE", 10, height - 8);
+  for (let i = 0; i < MAX_FIRE; i++) {
+    ctx.globalAlpha = i < fire + comets ? 1 : 0.22;
+    drawIcon(ctx, i < comets ? "comet" : "fire", (width > 700 ? 56 : 44) + i * 22, height - 26);
+  }
+  ctx.globalAlpha = 1;
+  ctx.fillText(`FAIRIES ${fairies}`, at(190), height - 8);
+  ctx.fillText(`HIGH ${String(highScore).padStart(6, "0")}`, at(330), height - 8);
+  drawSound(at(448), height - 8);
+}
+
+function drawWorld() {
+  drawBackdrop(HUD_TOP, rows * TILE, roomIndex + 1);
+  drawStars();
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) drawTile(x, y);
+  }
+  drawEntities();
+  if (player) drawPlayer();
+  for (const p of particles) {
+    ctx.fillStyle = p.color;
+    const size = p.life > 14 ? 4 : 2;
+    ctx.fillRect(Math.round(p.x / 2) * 2, HUD_TOP + Math.round(p.y / 2) * 2, size, size);
+  }
+  ctx.font = "10px 'Press Start 2P', monospace";
+  ctx.textAlign = "center";
+  for (const p of popups) {
+    const x = Math.max(28, Math.min(width - 28, p.x));
+    const y = HUD_TOP + Math.max(12, p.y);
+    ctx.fillStyle = "#120e24";
+    ctx.fillText(p.text, x + 2, y + 2);
+    ctx.fillStyle = "#ffd86b";
+    ctx.fillText(p.text, x, y);
+  }
+  ctx.textAlign = "left";
+}
+
+function drawTitleCast() {
+  const floor = 408;
+  for (let x = 0; x < cols; x++) drawWall(ctx, x * TILE, floor, true, x % 2);
+  for (const x of [5, 6, 10]) drawStone(ctx, x * TILE, floor - TILE, x === 10);
+  drawDoorway(ctx, 13 * TILE, floor - TILE, true);
+  drawHero(
+    ctx,
+    { x: 85, y: floor - 28, w: 18, h: 28, vx: 0, facing: 1, grounded: true, ducking: false, wandPose: 1, walk: 0 },
+    0,
+    frame,
+  );
+  const cast = [
+    { type: "walker", x: 180, y: floor - TILE - 22, w: 24, h: 22, vx: -1 },
+    { type: "kiln", x: 286, y: floor - 28, w: 24, h: 28, vx: -1 },
+    { type: "beetle", x: 366, y: floor - 22, w: 24, h: 22, vx: -1 },
+    { type: "ghost", x: 250, y: floor - 50, w: 22, h: 22 },
+    { type: "spark", x: 324, y: floor - 64, w: 24, h: 24 },
+    { type: "flyer", x: 380, y: floor - 58, w: 24, h: 24 },
+  ];
+  for (const c of cast) drawCreature(ctx, { ...c, t: frame }, 0);
+}
+
+function drawCenter(lines, y0 = Math.round(height / 2) - 48) {
+  ctx.fillStyle = "rgba(5, 8, 18, 0.72)";
+  ctx.fillRect(width / 2 - 216, y0 - 36, 432, 36 + lines.length * 28);
+  ctx.textAlign = "center";
+  lines.forEach((line, i) => {
+    ctx.fillStyle = i === 0 ? "#f0c14a" : "#d7e0f5";
+    ctx.font = i === 0 ? "14px 'Press Start 2P', monospace" : "22px VT323, monospace";
+    ctx.fillText(line, width / 2, y0 + i * 28);
+  });
+  ctx.textAlign = "left";
+}
+
+function draw() {
+  ctx.save();
+  if (shake) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+  ctx.clearRect(-8, -8, width + 16, height + 16);
+
+  if (state === STATE.TITLE) {
+    drawBackdrop(0, height, 99);
+    drawStars();
+    drawTitleCast();
+    ctx.fillStyle = "#f0c14a";
+    ctx.font = "18px 'Press Start 2P', monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("CONSTELLATION KEY", width / 2, 110);
+    ctx.font = "22px VT323, monospace";
+    ctx.fillStyle = "#c9d4f0";
+    ctx.fillText("Create stone. Break stone. Take the key.", width / 2, 152);
+    ctx.fillText("Reach the door before the stars go dark.", width / 2, 178);
+    ctx.fillStyle = "#f0c14a";
+    ctx.fillText("PRESS ENTER", width / 2, 236);
+    ctx.fillStyle = "#8b97b8";
+    ctx.fillText(`HIGH SCORE  ${String(highScore).padStart(6, "0")}`, width / 2, 268);
+    ctx.textAlign = "left";
+    drawSound(448, 24);
+  } else {
+    drawHud();
+    drawWorld();
+    if (hintTimer > 0 && state === STATE.PLAY) {
+      ctx.font = `${width > 700 ? 24 : 18}px VT323, monospace`;
+      ctx.textAlign = "center";
+      const hintWidth = Math.min(width, Math.ceil(ctx.measureText(roomHint).width / 2) * 2 + 24);
+      ctx.fillStyle = "#120e24";
+      ctx.fillRect((width - hintWidth) / 2, HUD_TOP + 8, hintWidth, 28);
+      ctx.fillStyle = "#ffd86b";
+      ctx.fillText(roomHint, width / 2, HUD_TOP + 27);
+      ctx.textAlign = "left";
+    }
+    if (state === STATE.PAUSE) drawCenter(["PAUSED", "Press P to resume"]);
+    if (state === STATE.CLEAR) drawCenter(["SEAL RESTORED", "The door opens...", `Secrets found: ${secretsFound} of ${secretsTotal}`]);
+    if (state === STATE.OVER) drawCenter(["THE LIGHT FADES", "Press Enter to try again"]);
+    if (state === STATE.WIN) {
+      drawCenter([
+        "CONSTELLATION SEALED",
+        `Final score ${score}`,
+        "Press Enter to play again",
+      ]);
+    }
+  }
+  ctx.restore();
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+function onKey(e, down) {
+  const code = e.code;
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(code)) {
+    e.preventDefault();
+  }
+  if (down) {
+    if (!keys.has(code)) pressed.add(code);
+    keys.add(code);
+    audio.unlock();
+    if (code === "Enter") {
+      if (state === STATE.TITLE || state === STATE.OVER || state === STATE.WIN) startGame();
+    }
+    if (code === "KeyP" || code === "Escape") {
+      if (state === STATE.PLAY) state = STATE.PAUSE;
+      else if (state === STATE.PAUSE) state = STATE.PLAY;
+    }
+    if (code === "KeyM") audio.toggleMute();
+  } else {
+    keys.delete(code);
+  }
+}
+
+window.addEventListener("keydown", (e) => onKey(e, true));
+window.addEventListener("keyup", (e) => onKey(e, false));
+canvas.addEventListener("pointerdown", () => {
+  audio.unlock();
+  if (state === STATE.TITLE || state === STATE.OVER || state === STATE.WIN) startGame();
+});
+
+if (touch) {
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  if (coarse) touch.hidden = false;
+  touch.querySelectorAll("button").forEach((btn) => {
+    const code = btn.dataset.key;
+    const down = (e) => {
+      e.preventDefault();
+      audio.unlock();
+      if (!keys.has(code)) pressed.add(code);
+      keys.add(code);
+    };
+    const up = (e) => {
+      e.preventDefault();
+      keys.delete(code);
+    };
+    btn.addEventListener("pointerdown", down);
+    btn.addEventListener("pointerup", up);
+    btn.addEventListener("pointerleave", up);
+  });
+}
+
+makeStars();
+loadRoom(0);
+requestAnimationFrame(loop);
