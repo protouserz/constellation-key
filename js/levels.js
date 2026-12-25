@@ -1,6 +1,6 @@
 // Rooms are 16 x 12, or up to 32 x 24 for the harder ones, with a cement border.
 // # cement  = stone  . empty  P start  K key  D door
-// F fire jar  J jewel  B bell  L extra life  1UP hidden life
+// F fire jar  J jewel  B bell  L extra life
 // E kiln (spits embers)  R beetle (charges)
 // S spark  W walker  G ghost  Y flyer  N nest/spawner
 // C clone (does everything the hero can, takes three hits)

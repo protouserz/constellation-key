@@ -72,6 +72,8 @@ export function instrument(source, resolve) {
   s = swap(s, 'localStorage.setItem("constellation-key-high"', 'void ("constellation-key-high"');
   s = swap(s, "  roomIndex = index;\n", "  roomIndex = index;\n  globalThis.__demo.roomLoaded(index);\n");
   s = swap(s, "  loadRoom(0);\n  state = STATE.PLAY;", "  loadRoom(globalThis.__demo.startRoom);\n  fire = globalThis.__demo.carried();\n  state = STATE.PLAY;");
+  // Rooms added after the last rehearsed one are left out of the demo.
+  s = swap(s, "LEVELS.length - 1", "Math.min(LEVELS.length, globalThis.__demo.rooms) - 1");
   s = swap(s, "function update() {\n", "function update() {\n  globalThis.__demo.tick();\n");
   return `${s}
 globalThis.__demo.game = {
@@ -87,7 +89,7 @@ globalThis.__demo.game = {
 
 export function createDemo({ press, release, say = () => {}, finished = () => {}, seeds = SEEDS, waits = WAITS, routes = ROUTES, startRoom = 0 }) {
   const held = new Set();
-  const demo = { game: null, startRoom, step: 0, random: seededRandom(1), roomLoaded, tick, log: [], deaths: 0, done: false, carried };
+  const demo = { game: null, startRoom, rooms: seeds.length, step: 0, random: seededRandom(1), roomLoaded, tick, log: [], deaths: 0, done: false, carried };
   let attempt = 0;
   let script = null;
   let scriptRoom = -1;

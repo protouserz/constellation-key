@@ -10,6 +10,8 @@ python3 -m http.server 8765
 
 Open [http://localhost:8765](http://localhost:8765). To watch the game play itself, open [demo.html](http://localhost:8765/demo.html), or `demo.html?from=13` to start at a later room.
 
+Want to add rooms or change the game? See the [developer guide](AGENTS.md).
+
 ## Start screen
 
 - **Start game** begins at room 1. If you have a saved game further on, it asks before replacing it.
