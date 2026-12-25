@@ -16,6 +16,7 @@ Want to add rooms or change the game? See the [developer guide](AGENTS.md).
 
 - **Start game** begins at room 1. If you have a saved game further on, it asks before replacing it.
 - **Continue** picks up at the start of the last room you reached. The game saves by itself, in your browser, each time you enter a room or lose a life. After a game over you can continue from the same room with three lives, but your score goes back to zero.
+- **Rooms** lists every room you have cleared, with your best time and how many of its secrets you have found. Choose one to replay it. A replay starts with no fireballs, gives you as many tries as you need, and leaves your saved game and high score alone. Secrets add up over visits, so you can go back for the ones you missed.
 - **Settings** changes the key for any control and turns the sound on or off. Choose a control, then press its new key. The new key replaces all of that control's old ones.
 
 Pausing also opens a menu, with Settings and a way back to the start screen.
@@ -55,7 +56,11 @@ Fireballs defeat most enemies. Snails, kilns and beetles walk on blocks, so brea
 - **Kiln:** when it sees you ahead on its row, it stops, glows and spits an ember. Duck under it, or put a block in the way.
 - **Beetle:** when it sees you ahead on its row, it paws the ground and charges until it reaches a wall or an edge. Jump it, or put a block in the way.
 - **Statue** (rooms 13 to 16): a stone head that fires sideways, up or down on a steady beat. Its mouth glows just before each shot. Nothing destroys it, but a block stops its fireballs, and you can duck under the sideways ones. It is solid, so you can stand on it.
-- **Clone** (room 10, then rooms 13 to 16, with two at once in 15 and 16): your own shadow. It can do everything you can: jump, duck, build and break blocks, and shoot. It carries two fireballs, which slowly refill, and likes to break into a tunnel a few tiles away and fire along it. It jumps or blocks your fireballs, leaps off a block you try to break, and mends cracked blocks before crossing them. After a dodge it needs about a second before it can dodge again, so bait it, then strike. It takes three hits, from fireballs, falls or a mix. After each hit it is dazed for a moment and can't hurt you.
+- **Clone** (room 10, then rooms 13 to 15, with two at once in 15): your own shadow. It can do everything you can: jump, duck, build and break blocks, and shoot. It carries two fireballs, which slowly refill, and likes to break into a tunnel a few tiles away and fire along it. It jumps or blocks your fireballs, leaps off a block you try to break, and mends cracked blocks before crossing them. After a dodge it needs about a second before it can dodge again, so bait it, then strike. It takes three hits, from fireballs, falls or a mix. After each hit it is dazed for a moment and can't hurt you.
+- **Eclipse King** (room 16): the final boss, a crowned shadow in a burning ring. The door stays sealed until it falls, even if you have the key. It does everything a clone does, but faster, with three fireballs and six hits to its name. Its strength is shown at the top of the room.
+  - Falls and fireballs each count as one hit, and a comet counts as three.
+  - Every second hit shakes a fire jar loose.
+  - At half strength it gets angry: it calls up a clone, and fires in pairs, one high and one low. Duck the first and jump the second, or raise a block. When the king falls, its shadow goes too.
 
 ## Goal
 

@@ -1,5 +1,5 @@
-import { LEVELS, parseLevel } from "./levels.js?v=big2";
-import { AudioBus } from "./audio.js?v=menu1";
+import { LEVELS, parseLevel } from "./levels.js?v=boss1";
+import { AudioBus } from "./audio.js?v=boss1";
 import { ACTIONS, canBind, defaultKeys, keyNames, layoutReady, rebind, validKeys } from "./controls.js?v=menu1";
 import { roomTheme } from "./music.js?v=big2";
 import {
@@ -16,7 +16,7 @@ import {
   drawWall,
   drawWisp,
   makeBackdrop,
-} from "./art.js?v=big2";
+} from "./art.js?v=boss1";
 
 const TILE = 32;
 const HUD_TOP = 44;
@@ -50,6 +50,16 @@ const CLONE_RELOAD = 240;
 // Frames before it can dodge again. Bait one dodge, and the next attack can land.
 const CLONE_WARY = 60;
 const CLONE_DAZE = 80;
+// The Eclipse King is a clone with more of everything. The door stays sealed until
+// it falls. At half strength it calls a shadow and starts firing in pairs.
+const BOSS_NAME = "ECLIPSE KING";
+const BOSS_HITS = 6;
+const BOSS_FURY = 3;
+const BOSS_SPEED = 1.48;
+const BOSS_FIRE = 3;
+const BOSS_RELOAD = 170;
+const BOSS_WARY = 48;
+const BOSS_SCORE = 3000;
 // Statues fire on a steady beat, glowing first. Nothing can destroy them.
 const STATUE_BEAT = 170;
 const STATUE_GLOW = 40;
@@ -76,12 +86,14 @@ const STATE = {
   WIN: "win",
   SETTINGS: "settings",
   CONFIRM: "confirm",
+  ROOMS: "rooms",
 };
 
 // The demo presses the standard keys, and leaves saved games and settings alone.
 const DEMO = Boolean(globalThis.__demo);
 const SAVE = "constellation-key-save";
 const SETTINGS = "constellation-key-settings";
+const RECORDS = "constellation-key-rooms";
 
 function readStore(name) {
   if (DEMO) return null;
@@ -127,6 +139,10 @@ let particles = [];
 let popups = [];
 let secretsFound = 0;
 let secretsTotal = 0;
+let foundHere = [];
+let clearTime = "";
+// Playing one room from the Rooms screen, which leaves the saved game alone.
+let replay = false;
 let fairy = null;
 let door = { x: 14, y: 10 };
 let player = null;
@@ -145,6 +161,42 @@ let bindings = validKeys(settings?.keys) ? settings.keys : defaultKeys();
 audio.muted = Boolean(settings?.muted);
 let save = readStore(SAVE);
 if (!LEVELS[save?.room]) save = null;
+
+// Where each room hides its secrets, as "column,row".
+const SECRET_SPOTS = LEVELS.map((level) => [
+  ...level.secrets.map(([x, y]) => `${x},${y}`),
+  ...level.map.flatMap((line, y) => [...line].flatMap((ch, x) => ("hfbl".includes(ch) ? [`${x},${y}`] : []))),
+]);
+// How many rooms are cleared, with the best time and the secrets found in each.
+const records = readRecords();
+if (records.reached) writeStore(RECORDS, records);
+
+function readRecords() {
+  const stored = readStore(RECORDS);
+  const rooms = LEVELS.map((_, i) => {
+    const room = stored?.rooms?.[i];
+    return Number.isFinite(room?.time) && Array.isArray(room.found) ? { time: room.time, found: room.found } : null;
+  });
+  // Saved games from before this screen existed still count as far as they got.
+  const cleared = Number.isInteger(stored?.reached) ? stored.reached : 0;
+  const reached = Math.max(cleared, save?.room ?? 0, rooms.findLastIndex(Boolean) + 1);
+  return { reached: Math.min(reached, LEVELS.length), rooms };
+}
+
+const secretsIn = (i) => SECRET_SPOTS[i].filter((spot) => records.rooms[i]?.found.includes(spot)).length;
+
+function recordClear() {
+  const time = Math.round(((LEVELS[roomIndex].time - timeLeft) * 60 + timeAcc) / 6) / 10;
+  const old = records.rooms[roomIndex];
+  clearTime = `Time ${time.toFixed(1)}s`;
+  if (old) clearTime += time < old.time ? ", a new best!" : `, best ${old.time.toFixed(1)}s`;
+  records.rooms[roomIndex] = {
+    time: Math.min(time, old?.time ?? time),
+    found: [...new Set([...(old?.found ?? []), ...foundHere])],
+  };
+  records.reached = Math.max(records.reached, roomIndex + 1);
+  writeStore(RECORDS, records);
+}
 // Menus: the highlighted row, the screen behind, and the control awaiting a key.
 let cursor = save ? 1 : 0;
 let menuFrom = STATE.TITLE;
@@ -221,7 +273,7 @@ function burst(x, y, color, n = 10, speed = 2.2) {
 
 function addScore(n) {
   score += n;
-  if (score > highScore) {
+  if (score > highScore && !replay) {
     highScore = score;
     localStorage.setItem("constellation-key-high", String(highScore));
   }
@@ -307,11 +359,13 @@ function loadRoom(index, keepInvuln = false) {
       else if (ch === "Y") enemies.push(makeEnemy("flyer", x, y));
       else if (ch === "N") enemies.push(makeEnemy("nest", x, y));
       else if (ch === "C") enemies.push(makeClone(x, y));
+      else if (ch === "Q") enemies.push(makeBoss(x, y));
     }
   }
 
   for (const [x, y, kind = "moneybag"] of level.secrets) hidden[y][x] = kind;
   secretsFound = 0;
+  foundHere = [];
   secretsTotal = hidden.flat().filter(Boolean).length;
 
   player = makeBody(spawn.x, spawn.y, MOVE);
@@ -377,7 +431,14 @@ function makeClone(tx, ty) {
   return e;
 }
 
+function makeBoss(tx, ty) {
+  return Object.assign(makeClone(tx, ty), { boss: true, fury: false, speed: BOSS_SPEED, hits: BOSS_HITS, fire: BOSS_FIRE });
+}
+
+const findBoss = () => enemies.find((e) => e.boss && e.alive);
+
 function startGame() {
+  replay = false;
   score = 0;
   lives = 3;
   fairies = 0;
@@ -390,11 +451,13 @@ function startGame() {
 
 // Saved at the start of every attempt at a room, so Continue picks up there.
 function saveGame() {
+  if (replay) return;
   save = { room: roomIndex, score, lives, fairies, fire, comets };
   writeStore(SAVE, save);
 }
 
 function continueGame() {
+  replay = false;
   ({ score, lives, fairies, fire, comets } = save);
   loadRoom(save.room);
   state = STATE.PLAY;
@@ -415,8 +478,27 @@ function winGame() {
 }
 
 function toTitle() {
+  replay = false;
   loadRoom(0);
   openMenu(STATE.TITLE, save ? 1 : 0);
+}
+
+// One room on its own, with as many tries as it takes and nothing carried in.
+function playRoom(index) {
+  replay = true;
+  score = 0;
+  lives = 3;
+  fairies = 0;
+  fire = 0;
+  comets = 0;
+  loadRoom(index);
+  state = STATE.PLAY;
+}
+
+function toRooms() {
+  const row = roomIndex;
+  toTitle();
+  openMenu(STATE.ROOMS, row);
 }
 
 function wandTarget(a) {
@@ -495,21 +577,60 @@ function clearTile(tx, ty) {
 // Most enemies go down in one hit. The clone is dazed, and harmless, after each.
 function hitEnemy(e, damage = 1) {
   if (!(e.hits > damage)) return defeatEnemy(e);
+  const before = e.hits;
   e.hits -= damage;
   e.daze = CLONE_DAZE;
   shake = Math.max(shake, 4);
   audio.crack();
   burst(e.x + e.w / 2, e.y + e.h / 2, "#b79cff", 14, 2.6);
   popups.push({ x: e.x + e.w / 2, y: e.y - 8, text: `${e.hits} LEFT`, life: 50 });
+  if (e.boss) woundBoss(e, before);
+}
+
+// Every second hit shakes a fire jar loose, so there is always a way to finish.
+function woundBoss(e, before) {
+  const tx = Math.floor((e.x + e.w / 2) / TILE);
+  const ty = Math.floor((e.y + e.h / 2) / TILE);
+  if (Math.ceil(e.hits / 2) < Math.ceil(before / 2)) items.push(makeItem("fire", tx, ty));
+  if (e.fury || e.hits > BOSS_FURY) return;
+  e.fury = true;
+  shake = 12;
+  audio.fury();
+  announce("The king calls up a shadow!");
+  // It takes shape slowly, and can't hurt or be hurt until it has.
+  const shadow = makeClone(tx, ty);
+  shadow.daze = CLONE_DAZE * 2;
+  enemies.push(shadow);
+}
+
+function bossFalls(e) {
+  shake = 16;
+  audio.victory();
+  embers = [];
+  for (const o of enemies) {
+    if (o === e || o.type !== "clone" || !o.alive) continue;
+    o.alive = false;
+    o.faded = true;
+    burst(o.x + 9, o.y + 14, "#b79cff", 18, 2.6);
+  }
+  burst(e.x + 9, e.y + 14, "#ffd86b", 40, 4.5);
+  announce(hasKey ? "The king falls. The door is open!" : "The king falls. Take the key to the door!");
+}
+
+// Shows a message where the room's hint goes.
+function announce(text) {
+  roomHint = text;
+  hintTimer = 180;
 }
 
 function defeatEnemy(e) {
-  const points = e.type === "clone" ? ENEMY_SCORE * CLONE_HITS : ENEMY_SCORE;
+  const points = e.boss ? BOSS_SCORE : e.type === "clone" ? ENEMY_SCORE * CLONE_HITS : ENEMY_SCORE;
   e.alive = false;
   addScore(points);
   audio.kill();
   burst(e.x + 12, e.y + 12, "#ffb347", 14, 2.6);
   popups.push({ x: e.x + e.w / 2, y: e.y, text: `+${points}`, life: 45 });
+  if (e.boss) bossFalls(e);
 }
 
 // Walls never break, except a brick with something hidden behind it.
@@ -533,6 +654,7 @@ function revealHidden(tx, ty) {
   hidden[ty][tx] = null;
   items.push(makeItem(kind, tx, ty));
   secretsFound += 1;
+  foundHere.push(`${tx},${ty}`);
   audio.secret();
   burst(tx * TILE + 16, ty * TILE + 16, "#9be7ff", 10, 1.8);
 }
@@ -597,6 +719,7 @@ function collectItem(it) {
     hasKey = true;
     addScore(1000);
     audio.key();
+    if (findBoss()) announce("The door stays sealed while the king stands.");
   } else if (it.type === "fire") {
     fire = Math.min(MAX_FIRE - comets, fire + 1);
     addScore(100);
@@ -751,8 +874,10 @@ function updatePlayer() {
 
   const doorBox = { x: door.x * TILE + 2, y: door.y * TILE, w: 28, h: 32 };
   if (hasKey && overlap(player, doorBox)) {
+    if (findBoss()) return announce("The door stays sealed while the king stands.");
     state = STATE.CLEAR;
     clearTimer = 110;
+    recordClear();
     addScore(timeLeft * 10);
   }
 }
@@ -901,14 +1026,15 @@ function moveGhost(e) {
   if (!rectHits(e.x, e.y + dy, e.w, e.h, true)) e.y += dy;
 }
 
-// Head height, like a kiln's ember: it passes over a ducking hero.
+// Head height, like a kiln's ember: it passes over a ducking hero. The angry king
+// follows with a low one, which has to be jumped or blocked.
 function cloneFire(e) {
   if (e.fire <= 0) return;
   e.fire -= 1;
   embers.push({
     ember: true,
     x: e.facing > 0 ? e.x + e.w : e.x - 12,
-    y: e.y + 1,
+    y: e.y + (e.low ? 19 : 1),
     w: 12,
     h: 8,
     vx: e.facing * 3.3,
@@ -919,7 +1045,7 @@ function cloneFire(e) {
 }
 
 function moveClone(e) {
-  if (e.fire < CLONE_FIRE && ++e.reload >= CLONE_RELOAD) {
+  if (e.fire < (e.boss ? BOSS_FIRE : CLONE_FIRE) && ++e.reload >= (e.boss ? BOSS_RELOAD : CLONE_RELOAD)) {
     e.reload = 0;
     e.fire += 1;
   }
@@ -941,7 +1067,7 @@ function moveClone(e) {
     const dodge = e.wary <= 0 && e.grounded && cloneDodge(e);
     if (dodge) {
       e.mind = dodge;
-      e.wary = CLONE_WARY;
+      e.wary = e.boss ? BOSS_WARY : CLONE_WARY;
     } else if (!e.grounded) e.mind = cloneMidairBlock(e) || e.mind;
     let step = e.mind.next();
     if (step.done) {
@@ -1091,9 +1217,16 @@ function* cloneMind(e, rest = 0) {
     if (clear && cloak <= 0 && e.fire > 0 && e.fireCool <= 0 && Math.abs(gap) >= 2) {
       yield* face(near);
       audio.alert();
-      popups.push({ x: centre(e), y: e.y - 12, text: "!", life: 20 });
+      const pair = e.fury && e.fire >= 2;
+      popups.push({ x: centre(e), y: e.y - 12, text: pair ? "!!" : "!", life: 20 });
       yield* hold({}, 20);
+      e.low = false;
       yield { fire: true };
+      if (pair) {
+        yield* hold({}, 26);
+        e.low = true;
+        yield { fire: true };
+      }
       yield* hold({}, 12);
       continue;
     }
@@ -1258,7 +1391,10 @@ function update() {
     updateParticles();
     deathTimer--;
     if (deathTimer <= 0) {
-      lives -= 1;
+      if (replay) {
+        fire = 0;
+        comets = 0;
+      } else lives -= 1;
       if (lives <= 0) gameOver();
       else {
         loadRoom(roomIndex, true);
@@ -1272,7 +1408,8 @@ function update() {
     clearTimer--;
     // Let the room-clear tune finish before the next room starts.
     if (clearTimer <= 0 && !audio.jingleActive) {
-      if (roomIndex >= LEVELS.length - 1) winGame();
+      if (replay) toRooms();
+      else if (roomIndex >= LEVELS.length - 1) winGame();
       else {
         loadRoom(roomIndex + 1);
         state = STATE.PLAY;
@@ -1316,7 +1453,7 @@ function drawTile(tx, ty) {
 }
 
 function drawEntities() {
-  drawDoorway(ctx, door.x * TILE, HUD_TOP + door.y * TILE, hasKey);
+  drawDoorway(ctx, door.x * TILE, HUD_TOP + door.y * TILE, hasKey && !findBoss());
   for (const o of statues) drawStatue(ctx, o, HUD_TOP, STATUE_BEAT - o.t < STATUE_GLOW || o.t < 8);
   for (const e of enemies) if (e.alive && e.type === "nest") drawCreature(ctx, e, HUD_TOP);
   for (const it of items) drawPickup(ctx, it, HUD_TOP);
@@ -1367,8 +1504,11 @@ function drawHud() {
   ctx.fillStyle = timeLeft <= 20 ? "#ff7d62" : "#ffd86b";
   ctx.fillText(`TIME ${String(Math.max(0, timeLeft)).padStart(3, "0")}`, at(320), 18);
   ctx.fillStyle = "#ffd86b";
-  drawIcon(ctx, "life", at(440), 4);
-  ctx.fillText(`x${lives}`, at(440) + 28, 18);
+  if (replay) ctx.fillText("REPLAY", at(440), 18);
+  else {
+    drawIcon(ctx, "life", at(440), 4);
+    ctx.fillText(`x${lives}`, at(440) + 28, 18);
+  }
   ctx.font = plain;
   ctx.fillStyle = "#c9c6f2";
   ctx.fillText(roomName, 10, width > 700 ? 39 : 36);
@@ -1383,6 +1523,23 @@ function drawHud() {
   drawSound(at(448), height - 8);
 }
 
+// The king's strength, along the top wall.
+function drawBossBar() {
+  const boss = findBoss();
+  if (!boss) return;
+  const x = Math.round(width / 2);
+  const y = HUD_TOP + 4;
+  ctx.fillStyle = "#120e24";
+  ctx.fillRect(x - 158, y, 316, 24);
+  ctx.fillStyle = boss.fury ? "#ff7d62" : "#ffd86b";
+  ctx.font = "10px 'Press Start 2P', monospace";
+  ctx.fillText(BOSS_NAME, x - 148, y + 17);
+  for (let i = 0; i < BOSS_HITS; i++) {
+    ctx.fillStyle = i >= boss.hits ? "#3a3560" : boss.fury ? "#ff4f5c" : "#ff9a3c";
+    ctx.fillRect(x - 14 + i * 28, y + 6, 24, 12);
+  }
+}
+
 function drawWorld() {
   drawBackdrop(HUD_TOP, rows * TILE, roomIndex + 1);
   drawStars();
@@ -1391,6 +1548,7 @@ function drawWorld() {
   }
   drawEntities();
   if (player) drawPlayer();
+  drawBossBar();
   for (const p of particles) {
     ctx.fillStyle = p.color;
     const size = p.life > 14 ? 4 : 2;
@@ -1447,12 +1605,12 @@ function drawTitleCast() {
   for (const c of cast) drawCreature(ctx, { ...c, t: frame }, 0);
 }
 
-const MENUS = new Set([STATE.TITLE, STATE.PAUSE, STATE.OVER, STATE.WIN, STATE.SETTINGS, STATE.CONFIRM]);
+const MENUS = new Set([STATE.TITLE, STATE.PAUSE, STATE.OVER, STATE.WIN, STATE.SETTINGS, STATE.CONFIRM, STATE.ROOMS]);
 const isMenu = () => MENUS.has(state);
 
 function openMenu(next, row = 0) {
-  // Settings and the start-over question sit on top of the menu they came from.
-  menuFrom = next === STATE.SETTINGS || next === STATE.CONFIRM ? state : next;
+  // These sit on top of the menu they came from.
+  menuFrom = [STATE.SETTINGS, STATE.CONFIRM, STATE.ROOMS].includes(next) ? state : next;
   state = next;
   cursor = row;
   menuSince = frame;
@@ -1474,6 +1632,8 @@ function toggleSound() {
 function menu() {
   const quit = { label: "QUIT TO START SCREEN", run: toTitle };
   const openSettings = { label: "SETTINGS", run: () => openMenu(STATE.SETTINGS) };
+  const openRooms = { label: "ROOMS", off: !records.reached, run: () => openMenu(STATE.ROOMS, records.reached - 1) };
+  const back = { label: "BACK", run: menuBack };
   if (DEMO && state === STATE.TITLE) return { lines: [], items: [{ label: "PRESS ENTER", run: startGame }] };
   if (DEMO) {
     const title = state === STATE.WIN ? "CONSTELLATION SEALED" : "THE LIGHT FADES";
@@ -1485,6 +1645,7 @@ function menu() {
       items: [
         { label: "START GAME", run: () => (save?.room > 0 ? openMenu(STATE.CONFIRM) : startGame()) },
         { label: save ? `CONTINUE ROOM ${save.room + 1}` : "CONTINUE", off: !save, run: continueGame },
+        openRooms,
         openSettings,
       ],
     };
@@ -1496,6 +1657,37 @@ function menu() {
       items: [
         { label: "NO, GO BACK", run: menuBack },
         { label: "YES, START OVER", run: startGame },
+      ],
+    };
+  }
+  if (state === STATE.ROOMS) {
+    const chosen = LEVELS[cursor];
+    return {
+      title: "ROOMS",
+      lines: [chosen ? chosen.name : "Play any room you have cleared."],
+      columns: roomColumns(),
+      items: [
+        ...LEVELS.map((_, i) => ({
+          label: String(i + 1),
+          off: i >= records.reached,
+          time: records.rooms[i] ? `${records.rooms[i].time.toFixed(1)}s` : "--",
+          found: secretsIn(i),
+          total: SECRET_SPOTS[i].length,
+          run: () => playRoom(i),
+        })),
+        back,
+      ],
+    };
+  }
+  if (state === STATE.PAUSE && replay) {
+    return {
+      title: "PAUSED",
+      lines: ["Your saved game is safe while you replay."],
+      items: [
+        { label: "RESUME", run: menuBack },
+        openSettings,
+        { label: "RESTART ROOM", run: () => playRoom(roomIndex) },
+        { label: "BACK TO ROOMS", run: toRooms },
       ],
     };
   }
@@ -1514,11 +1706,15 @@ function menu() {
     };
   }
   if (state === STATE.WIN) {
-    return { title: "CONSTELLATION SEALED", lines: [`Final score ${score}`], items: [{ label: "BACK TO START SCREEN", run: toTitle }] };
+    const found = LEVELS.reduce((sum, _, i) => sum + secretsIn(i), 0);
+    return {
+      title: "CONSTELLATION SEALED",
+      lines: ["The Eclipse King is gone, and the stars are back.", `Final score ${score}`, `Secrets found so far: ${found} of ${SECRET_SPOTS.flat().length}`],
+      items: [openRooms, { label: "BACK TO START SCREEN", run: toTitle }],
+    };
   }
 
   const sound = { label: "SOUND", value: audio.muted ? "OFF" : "ON", run: toggleSound };
-  const back = { label: "BACK", run: menuBack };
   if (!hasKeyboard) return { title: "SETTINGS", lines: ["Play with the buttons below the screen."], items: [sound, back] };
   const controls = Object.entries(ACTIONS).map(([action, label]) => ({
     label,
@@ -1549,14 +1745,60 @@ function menuScale() {
   return { scale, x: (width - MENU_W * scale) / 2, y: (height - MENU_H * scale) / 2 };
 }
 
+// Four rooms across, or more if there are ever too many to fit.
+const roomColumns = () => Math.max(4, Math.ceil(Math.sqrt(LEVELS.length)));
+
 function menuLayout() {
   const m = menu();
-  const step = m.step ?? 40;
-  if (state === STATE.TITLE) return { ...m, step, first: DEMO ? 236 : 208 };
+  const step = m.step ?? (state === STATE.TITLE ? 34 : 40);
+  const box = (y) => ({ x: 40, y: y - step / 2, w: MENU_W - 80, h: step });
+  if (state === STATE.TITLE) {
+    const first = DEMO ? 236 : 198;
+    return { ...m, step, first, boxes: m.items.map((_, i) => box(first + i * step)) };
+  }
   const head = 44 + m.lines.length * 28;
+  if (m.columns) {
+    const count = m.items.length - 1;
+    const lines = Math.ceil(count / m.columns);
+    const gap = 8;
+    const w = Math.floor((MENU_W - 104 + gap) / m.columns) - gap;
+    const h = Math.min(66, Math.floor((MENU_H - head - 80) / lines) - gap);
+    const tall = head + lines * (h + gap) + step + 10;
+    const top = Math.round((MENU_H - tall) / 2);
+    const boxes = m.items.map((_, i) =>
+      i === count
+        ? box(top + tall - step / 2 - 8)
+        : { x: 52 + (i % m.columns) * (w + gap), y: top + head + Math.floor(i / m.columns) * (h + gap), w, h },
+    );
+    return { ...m, step, top, tall, boxes };
+  }
   const tall = head + m.items.length * step + 14;
   const top = Math.round((MENU_H - tall) / 2);
-  return { ...m, step, top, tall, first: top + head + step / 2 };
+  const first = top + head + step / 2;
+  return { ...m, step, top, tall, first, boxes: m.items.map((_, i) => box(first + i * step)) };
+}
+
+// One room on the Rooms screen: its number, best time and secrets.
+function drawRoomCard(item, { x, y, w, h }, chosen) {
+  const middle = y + h / 2;
+  ctx.fillStyle = chosen ? "#f0c14a" : item.off ? "#1c2340" : "#3a4670";
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = chosen ? "#2b2540" : "#12182e";
+  ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+  ctx.textAlign = "left";
+  ctx.font = "12px 'Press Start 2P', monospace";
+  ctx.fillStyle = item.off ? "#59638a" : chosen ? "#ffd86b" : "#d7e0f5";
+  ctx.fillText(item.label, x + 10, middle - 6);
+  if (!item.off) {
+    ctx.textAlign = "right";
+    ctx.font = "20px VT323, monospace";
+    ctx.fillStyle = "#9be7ff";
+    ctx.fillText(item.time, x + w - 8, middle - 5);
+    ctx.fillStyle = item.found === item.total ? "#ffd86b" : "#c9d4f0";
+    ctx.fillText(`${item.found}/${item.total}`, x + w - 8, middle + 21);
+    drawIcon(ctx, "moneybag", x + 8, middle + 2);
+  }
+  ctx.textAlign = "center";
 }
 
 function drawMenu() {
@@ -1579,8 +1821,9 @@ function drawMenu() {
     m.lines.forEach((line, i) => ctx.fillText(line, MENU_W / 2, m.top + 62 + i * 28));
   }
   m.items.forEach((item, i) => {
-    const y = m.first + i * m.step;
     const chosen = i === cursor;
+    if (item.time) return drawRoomCard(item, m.boxes[i], chosen);
+    const y = m.boxes[i].y + m.step / 2;
     const left = item.value === undefined ? 96 : 52;
     if (chosen) {
       ctx.fillStyle = "rgba(240, 193, 74, 0.16)";
@@ -1605,12 +1848,30 @@ function drawMenu() {
   ctx.restore();
 }
 
-function menuMove(by) {
-  const { items } = menu();
-  do cursor = (cursor + by + items.length) % items.length;
-  while (items[cursor].off);
+function menuMove(by, across = false) {
+  const { items, columns } = menu();
+  if (columns) cursor = gridMove(by, across, columns, items.length - 1);
+  else if (across) return;
+  else {
+    do cursor = (cursor + by + items.length) % items.length;
+    while (items[cursor].off);
+  }
   note = "";
   audio.menu(false);
+}
+
+// Moves around the Rooms screen, past the locked rooms, with Back at the bottom.
+function gridMove(by, across, columns, back) {
+  const open = records.reached;
+  if (across) {
+    const next = ((cursor === back ? open : cursor) + by + open + 1) % (open + 1);
+    return next === open ? back : next;
+  }
+  if (cursor === back) return by > 0 ? 0 : open - 1;
+  const next = cursor + by * columns;
+  if (next >= 0 && next < open) return next;
+  const lastLine = Math.floor((open - 1) / columns);
+  return by > 0 && Math.floor(cursor / columns) < lastLine ? open - 1 : back;
 }
 
 function menuChoose(row = cursor) {
@@ -1625,7 +1886,8 @@ function menuChoose(row = cursor) {
 
 function menuBack() {
   if (state === STATE.PAUSE) state = STATE.PLAY;
-  else if (state === STATE.SETTINGS) openMenu(menuFrom, menuFrom === STATE.PAUSE ? 1 : 2);
+  else if (state === STATE.SETTINGS) openMenu(menuFrom, menuFrom === STATE.PAUSE ? 1 : 3);
+  else if (state === STATE.ROOMS) openMenu(menuFrom, menuFrom === STATE.TITLE ? 2 : 0);
   else if (state === STATE.CONFIRM) openMenu(menuFrom);
 }
 
@@ -1633,6 +1895,8 @@ function menuBack() {
 function menuKey(code, repeat = false) {
   if (code === "ArrowUp" || code === "KeyW" || code === "jump") menuMove(-1);
   else if (code === "ArrowDown" || code === "KeyS" || code === "duck") menuMove(1);
+  else if (code === "ArrowLeft" || code === "KeyA" || code === "left") menuMove(-1, true);
+  else if (code === "ArrowRight" || code === "KeyD" || code === "right") menuMove(1, true);
   else if (repeat) return;
   else if (["Enter", "NumpadEnter", "Space", "wand", "fire"].includes(code)) menuChoose();
   else if (code === "Escape" || code === "pause") menuBack();
@@ -1662,8 +1926,7 @@ function menuRowAt(e) {
   const y = (((e.clientY - box.top) / box.height) * height - at.y) / at.scale;
   const m = menuLayout();
   if (m.items.length === 1) return 0;
-  const row = Math.floor((y - m.first) / m.step + 0.5);
-  return x > 40 && x < MENU_W - 40 && m.items[row] ? row : -1;
+  return m.boxes.findIndex((b) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
 }
 
 // Keeps the line of help under the game in step with the chosen keys.
@@ -1704,12 +1967,13 @@ function draw() {
       ctx.textAlign = "center";
       const hintWidth = Math.min(width, Math.ceil(ctx.measureText(roomHint).width / 2) * 2 + 24);
       ctx.fillStyle = "#120e24";
-      ctx.fillRect((width - hintWidth) / 2, HUD_TOP + 8, hintWidth, 28);
+      const top = HUD_TOP + (findBoss() ? 36 : 8);
+      ctx.fillRect((width - hintWidth) / 2, top, hintWidth, 28);
       ctx.fillStyle = "#ffd86b";
-      ctx.fillText(roomHint, width / 2, HUD_TOP + 27);
+      ctx.fillText(roomHint, width / 2, top + 19);
       ctx.textAlign = "left";
     }
-    if (state === STATE.CLEAR) drawCenter(["SEAL RESTORED", "The door opens...", `Secrets found: ${secretsFound} of ${secretsTotal}`]);
+    if (state === STATE.CLEAR) drawCenter(["SEAL RESTORED", "The door opens...", `Secrets found: ${secretsFound} of ${secretsTotal}`, clearTime]);
   }
   if (isMenu()) drawMenu();
   ctx.restore();

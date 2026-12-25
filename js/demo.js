@@ -3,7 +3,7 @@
 // Enemy start directions are fixed per room so every showing goes the same way.
 
 const TILE = 32;
-export const SEEDS = [100, 301, 101, 8, 25, 273, 261, 341, 249, 1, 17, 294, 1, 1, 1, 2];
+export const SEEDS = [100, 301, 101, 8, 25, 273, 261, 341, 249, 1, 17, 294, 1, 1, 1, 7];
 // Pauses (in frames) before each move, found by rehearsing against the enemies.
 export const WAITS = [
   [],
@@ -42,9 +42,9 @@ const ROUTES = {
       "U14 h h d> h c> c> z< >1 d> D40 c> c< <2 U8 d< 34 >1 D10 c< h c< D42 c> <1 c< U11 c> c> <1 c< b< D24 b> <1 z< >2 c< h U3 <3 z< <1 a> a> a> >5 <2 z> <3 h >3 c> c< <2 c> h c> <2 >1 U4 b> z> c> c> z> D30 >4 z> b> b> c> >3 c> b< d> c< U11 c> D20 <1 c< h c> h z< >3 c> z> U12 b> <5 D47 >3 D44 z> z> >4 c< z< 23 a< >1 >4 b> >5 c> >3 >2 c> c< c> U13 >3 c> c> c> >3 D48 a> d> a> 16 h h b< c> >1 h b< c< c> h d> c> b< b< <2 <2 c> D29 f< c< c> c< U13 34 <1 c< b< D13 D37 c< 36 d> c< c< c> h b> <3 c< <5 c> >3 b< c> b< <5 d> c> z> h b> 29 d> d< f> >5 z> >5 z> >4",
   },
   16: {
-    intro: "The last room. Everything at once, and the key is walled in at the top.",
+    intro: "The last room, and the Eclipse King holds the door shut.",
     moves:
-      "b> c> c< >3 >3 <3 h c< U6 >4 c> c> h c> d> c> c> z< d> a< b< b> U9 c> z> c< c< c< c< b< c> c< a> a< c> b< D34 d> c> c< 8 c> c> c> c< <1 >2 c> b> z< D37 <1 c> >1 <1 <4 D36 d< c> h z< <3 b< d< c< a> c> c< <2 c< c< c> b< b> <5 <2 d< z< 7 h D10 c< <5 c< z> h >1 z< z< >4 d< D13 a< b< c< <1 >5 c> c> b< c< c> c> c> c> c> b< c> c> c> h >2 d< h 28 b> d> c< >3 c> b> >2 d< >4 >4 D15 c> d< 46 c< 8 44 c> c> >2 z> D17 h h 11 h >2 z> c< U12 >4 b< d> z> c< h b< <4 <5 c< c> z> h c> z< c> c< b> c> c< c< <2 a> c< U10 c< a< <3 c< U13 c> b< >1 d< z< f> z< b< c< c> d> c> c< z< c> z> >2 >1 >2 z> >3 >4 c> >4",
+      ">5 b> c> c< >5 c> c> a> c< z< a< b< <2 h <1 18 c> c< D42 c> c< d> h c< <3 b> h c> c> z< c> >1 c> <2 c> c< D31 a< z< b< b< c> c> c> b< c> z> b< c> c> >4 b< d< <1 b< a< c< d> <1 D47 b< f> b< <1 c< b< h <1 c> c< d< d> h a< >3 c> c> c> b< c> >1 h c< c> >5 >1 <3 c< D33 b< d< b> c< 32 c< d> b< h b< d< d< b> z< <5 <1 d< a< <4 c< c< <1 z< <5 >4 z> c> <1 D35 c< d> D46 >5 >2 z> c< >5 >3 >1 b> b< z> >2 c> h >5 c< <4 c> c> >1 c> b< c> c> c< <1 c> b> d> 21 a< D37 h c> 27 51 b> h >2 >1 c> h U12 z< 10 >3 >5 >4 <5 <2 >5 c> h b< c> c< c> h U12 c> c> z< c> c> z> z> c> <1 c< <2 >1 z> >3 <3",
   },
 };
 
@@ -334,14 +334,19 @@ export function createDemo({ press, release, say = () => {}, finished = () => {}
     return () => {
       const g = demo.game;
       for (const [e, was] of before) {
+        if (e.faded) {
+          before.delete(e);
+          continue;
+        }
         const how = was.falling ? "Dropped" : "Fireball hit";
         if (!e.alive) {
-          say(e.type === "clone" ? (was.hits > 1 ? "Comet! One shot, and the shadow is gone." : `${how} it! That's three. It's gone.`) : was.falling ? `Dropped a ${NAMES[e.type]}.` : `Shot a ${NAMES[e.type]}.`);
+          say(e.boss ? "The Eclipse King falls, and the door opens!" : e.type === "clone" ? (was.hits > 1 ? "Comet! One shot, and the shadow is gone." : `${how} it! That's three. It's gone.`) : was.falling ? `Dropped a ${NAMES[e.type]}.` : `Shot a ${NAMES[e.type]}.`);
           before.delete(e);
           continue;
         }
         if (e.type === "clone") {
-          if (e.hits < was.hits) say(`${how}${was.falling ? " it" : ""}! ${["", "One more.", "Two more."][e.hits]}`);
+          if (e.boss && e.hits < was.hits) say(`${how} the king! ${e.hits} to go.${e.hits <= 3 && was.hits > 3 ? " It's angry now, and it called up a shadow." : ""}`);
+          else if (e.hits < was.hits) say(`${how}${was.falling ? " it" : ""}! ${["", "One more.", "Two more."][e.hits]}`);
           else if (e.wary > was.wary) say("It dodged.");
           else if (e.fire < was.fire) say("It's shooting back.");
         }

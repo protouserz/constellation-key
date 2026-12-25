@@ -122,6 +122,15 @@ export class AudioBus {
     this.tone(180, 0.16, "square", 0.05, -120);
   }
 
+  fury() {
+    this.tone(70, 0.6, "sawtooth", 0.08, 130);
+    setTimeout(() => this.tone(110, 0.5, "square", 0.05, -50), 180);
+  }
+
+  victory() {
+    [392, 523, 659, 784, 1047, 1319].forEach((f, i) => setTimeout(() => this.tone(f, 0.22, "square", 0.05), i * 90));
+  }
+
   death() {
     this.tone(300, 0.18, "sawtooth", 0.06, -180);
     setTimeout(() => this.tone(160, 0.28, "sawtooth", 0.05, -80), 140);

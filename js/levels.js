@@ -4,6 +4,7 @@
 // E kiln (spits embers)  R beetle (charges)
 // S spark  W walker  G ghost  Y flyer  N nest/spawner
 // C clone (does everything the hero can, takes three hits)
+// Q Eclipse King (a stronger clone, takes six hits, seals the door until it falls)
 // < > ^ v statue, firing that way: solid, and cannot be destroyed
 // V invisibility potion  M comet (a fireball that does 3 damage)
 // h hidden jewel  f hidden fire  b hidden bell  l hidden life
@@ -329,19 +330,19 @@ export const LEVELS = [
   },
   {
     name: "The Last Star",
-    hint: "The last room. Seal the constellation and restore the light.",
-    time: 320,
+    hint: "The Eclipse King seals the door. Six hits will bring it down.",
+    time: 400,
     secrets: [[0, 10], [31, 16], [12, 12, "comet"], [13, 20, "potion"], [16, 9]],
     map: [
       "########v##############v########",
       "#..............................#",
-      "#.N..........##CK.##.........N.#",
+      "#.N..........##.K.##.........N.#",
       "#....====....#.===.#....====...#",
       "#............#.....#...........#",
-      "#............#######........C..#",
+      "#............#######...........#",
       "#.=====...====.....====...=====#",
       ">..............................#",
-      "#......##..............##......<",
+      "#......##.......Q......##......<",
       "#..==...#....======....#...==..#",
       "#.......#..............#.......#",
       "#G......#..E......W....#......G#",

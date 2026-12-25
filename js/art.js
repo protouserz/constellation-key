@@ -19,6 +19,12 @@ const PAL = {
     r: "#ff9ab0", q: "#a83a5c", o: "#4a4068",
     d: "#7c7494", y: "#ff4f7a", w: "#ffe0e6",
   },
+  boss: {
+    a: "#ff9a3c", b: "#8c1c3c", c: "#4a0f2c",
+    s: "#3a1a40", t: "#2a1230", e: "#fff3a0",
+    r: "#ffd86b", q: "#c9822c", o: "#4a2030",
+    d: "#c9a050", y: "#ffd86b", w: "#fffbe6",
+  },
   mote: { w: "#fffbe6", v: "#8be9ff", u: "#4a8df0", e: "#23204a" },
   shell: {
     m: "#8a4a8c", n: "#c07ab4", l: "#58305f", k: "#7ff0d8",
@@ -117,6 +123,12 @@ const HERO = {
     "..ooo..ooo....",
   ],
 };
+
+// The king wears a crown where the hero's hat comes to a point.
+const CROWN = ["..y..y..y", "..yy.y.yy", "..yywywyy"];
+const BOSS = Object.fromEntries(
+  Object.entries(HERO).map(([pose, rows]) => [pose, [...CROWN.map((row) => row.padEnd(rows[0].length, ".")), ...rows.slice(1)]]),
+);
 
 const MOTE = [
   [
@@ -536,6 +548,7 @@ const mapValues = (obj, fn) =>
 export const ART = {
   hero: mapValues(HERO, (rows) => fromRows(rows, PAL.hero)),
   clone: mapValues(HERO, (rows) => fromRows(rows, PAL.clone)),
+  boss: mapValues(BOSS, (rows) => fromRows(rows, PAL.boss)),
   spark: all(MOTE, PAL.mote),
   walker: all(SHELL, PAL.shell),
   kiln: all(KILN, PAL.kiln),
@@ -614,6 +627,7 @@ export function drawHero(ctx, p, top, frame) {
 
 // The hero's own sprite in shadow colours, with a pip for each hit it has left.
 export function drawClone(ctx, e, top, frame) {
+  if (e.boss) return drawBoss(ctx, e, top, frame);
   if (!(e.daze > 0 && Math.floor(e.daze / 4) % 2)) drawBody(ctx, ART.clone, e, top, frame);
   const y = snap(top + e.y + e.h - 42);
   for (let i = 0; i < e.hits; i++) {
@@ -623,6 +637,21 @@ export function drawClone(ctx, e, top, frame) {
     ctx.fillStyle = "#ff5468";
     ctx.fillRect(x, y, 4, 4);
   }
+}
+
+// The king stands in front of a burning ring, like the sun in an eclipse. The game
+// draws its strength as a bar, so it has no pips.
+function drawBoss(ctx, e, top, frame) {
+  const x = e.x + e.w / 2;
+  const y = top + e.y + e.h - 18;
+  const colors = e.fury ? ["#ff3c4c", "#ff7d62"] : ["#ff9a3c", "#ffd86b"];
+  for (let i = 0; i < 24; i++) {
+    const angle = (i / 24) * Math.PI * 2 + frame / 90;
+    const flare = Math.sin(frame / 7 + i * 2.4) * (e.fury ? 4 : 2);
+    ctx.fillStyle = colors[i % 2];
+    ctx.fillRect(snap(x + Math.cos(angle) * (27 + flare)) - 2, snap(y + Math.sin(angle) * (27 + flare)) - 2, 4, 4);
+  }
+  if (!(e.daze > 0 && Math.floor(e.daze / 4) % 2)) drawBody(ctx, ART.boss, e, top, frame);
 }
 
 const GROUNDED = new Set(["walker", "kiln", "beetle"]);

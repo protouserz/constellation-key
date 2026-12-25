@@ -71,12 +71,14 @@ Inserting a room in the middle, or reordering rooms, shifts everything after it.
 | `B` | Bell: calls a fairy | `<` `>` `^` `v` | Statue firing that way: solid, can't be destroyed |
 | `L` | Extra life | `h` `f` `b` `l` | Hidden jewel, fire jar, bell or life in empty air |
 | `V` | Invisibility potion | `M` | Comet: a 3-damage fireball |
+| `Q` | Eclipse King: the boss, takes six hits | | |
 
 ### Rules
 
 - Rooms are from 16 x 12 to 32 x 24, and every row must be the same length. The screen resizes by itself.
 - Put a border of `#` (or statues) around the room.
 - Include exactly one `P`, one `K` and one `D`. **The game doesn't check this**, or warn about letters it doesn't know: those become empty space.
+- Use `Q` once at most. The door stays sealed until the king falls. It hunts the hero as a clone does, so give it a way out of wherever it starts.
 - `time` is in seconds. Each second left at the door is worth 10 points.
 - `hint` shows on one line at the top for a few seconds, so keep it short.
 
@@ -174,6 +176,8 @@ In `js/demo.js`:
 3. **`js/demo.js`**: add its name to `NAMES` in `narrator()`, for the captions.
 4. Add the letter to the list at the top of `js/levels.js`, to the table above, and describe the enemy in `README.md`.
 
+The Eclipse King isn't a separate enemy: it is a clone with `boss: true`, so it shares the clone's moves. Its numbers are the `BOSS_` constants, and `woundBoss()` and `bossFalls()` hold what happens as it weakens.
+
 ## Add an item
 
 1. **`js/game.js`**: give it a letter in `loadRoom()`, and say what it does in `collectItem()`.
@@ -187,7 +191,7 @@ An item can also be hidden by using its name as the third value of a secret.
 - **Music:** `ROOM_THEMES` in `js/music.js` gives each song four rooms, and the last song plays for all the rest. Every bar needs one chord and the same number of steps. The format is explained at the top of the file.
 - **Controls:** add an action to both `ACTIONS` and `DEFAULT_KEYS` in `js/controls.js`, and it appears in Settings. Then read it in `updatePlayer()` with `on(keys, "name")` for a held key or `on(pressed, "name")` for a single press. Players' saved custom keys reset, because their list no longer matches. For phones, add a button with `data-action="name"` to `index.html`.
 - **Menus** are all in `menu()` in `js/game.js`. Each row has a label and what it runs.
-- **Saved data** is in the browser's `localStorage`: `constellation-key-save`, `constellation-key-settings` and `constellation-key-high`.
+- **Saved data** is in the browser's `localStorage`: `constellation-key-save`, `constellation-key-settings`, `constellation-key-high` and `constellation-key-rooms`. The last one holds how many rooms are cleared, with the best time and the secrets found in each. Secrets are remembered by position, so moving one means players have to find it again.
 
 ## Good to know
 
