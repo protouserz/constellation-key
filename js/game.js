@@ -60,6 +60,16 @@ const BOSS_FIRE = 3;
 const BOSS_RELOAD = 170;
 const BOSS_WARY = 48;
 const BOSS_SCORE = 3000;
+// How far it can fire, across and up. Its upward fire smashes one orange stone.
+const BOSS_RANGE = 14;
+const BOSS_REACH = 9;
+// It calls these in turn, and stands still and can't dodge while it does.
+const BOSS_MINIONS = ["beetle", "ghost", "flyer"];
+const BOSS_MAX_MINIONS = 3;
+const BOSS_CHANT = 55;
+const BOSS_SUMMON = 840;
+const BOSS_SUMMON_FURY = 600;
+const ARRIVAL = 70;
 // Statues fire on a steady beat, glowing first. Nothing can destroy them.
 const STATUE_BEAT = 170;
 const STATUE_GLOW = 40;
@@ -432,7 +442,10 @@ function makeClone(tx, ty) {
 }
 
 function makeBoss(tx, ty) {
-  return Object.assign(makeClone(tx, ty), { boss: true, fury: false, speed: BOSS_SPEED, hits: BOSS_HITS, fire: BOSS_FIRE });
+  const e = Object.assign(makeClone(tx, ty), { boss: true, fury: false, speed: BOSS_SPEED, hits: BOSS_HITS, fire: BOSS_FIRE });
+  Object.assign(e, { summon: 420, called: 0, chant: 0, avoid: new Map() });
+  e.mind = kingMind(e, 60);
+  return e;
 }
 
 const findBoss = () => enemies.find((e) => e.boss && e.alive);
@@ -541,7 +554,7 @@ function useWand(a) {
     return;
   }
   if (t === STONE) {
-    clearTile(tx, ty);
+    clearTile(tx, ty, a);
     burst(tx * TILE + 16, ty * TILE + 16, "#e08a3c", 14, 2.6);
     revealHidden(tx, ty);
     return;
@@ -558,12 +571,13 @@ function useWand(a) {
   }
 }
 
-// Every broken block goes through here, so whatever stood on it falls.
-function clearTile(tx, ty) {
+// Every broken block goes through here, so whatever stood on it falls. The king is
+// only hurt when it was the hero's doing.
+function clearTile(tx, ty, by = player) {
   tiles[ty][tx] = EMPTY;
   cracks[ty][tx] = 0;
   for (const e of enemies) {
-    if (!e.alive || e.daze > 0 || (!WALKERS.has(e.type) && e.type !== "clone")) continue;
+    if (!e.alive || e.daze > 0 || (!WALKERS.has(e.type) && e.type !== "clone") || (e.boss && by !== player)) continue;
     const col = Math.floor((e.x + e.w / 2) / TILE);
     const footRow = Math.floor((e.y + e.h + 2) / TILE);
     if (col !== tx || footRow !== ty) continue;
@@ -608,10 +622,10 @@ function bossFalls(e) {
   audio.victory();
   embers = [];
   for (const o of enemies) {
-    if (o === e || o.type !== "clone" || !o.alive) continue;
+    if (o === e || (o.type !== "clone" && !o.minion) || !o.alive) continue;
     o.alive = false;
     o.faded = true;
-    burst(o.x + 9, o.y + 14, "#b79cff", 18, 2.6);
+    burst(o.x + o.w / 2, o.y + o.h / 2, "#b79cff", 18, 2.6);
   }
   burst(e.x + 9, e.y + 14, "#ffd86b", 40, 4.5);
   announce(hasKey ? "The king falls. The door is open!" : "The king falls. Take the key to the door!");
@@ -675,7 +689,7 @@ function headbutt(a) {
     audio.crack();
     burst(tx * TILE + 16, ty * TILE + 28, "#d9a066", 8, 1.6);
     if (cracks[ty][tx] >= 2) {
-      clearTile(tx, ty);
+      clearTile(tx, ty, a);
       revealHidden(tx, ty);
       burst(tx * TILE + 16, ty * TILE + 16, "#e08a3c", 14, 2.4);
     }
@@ -1031,6 +1045,12 @@ function moveGhost(e) {
 function cloneFire(e) {
   if (e.fire <= 0) return;
   e.fire -= 1;
+  e.fireCool = 36;
+  audio.ember();
+  if (e.aimUp) {
+    embers.push({ ember: true, smash: e, x: e.x + e.w / 2 - 4, y: e.y - 8, w: 8, h: 12, vx: 0, vy: -3.6, life: 200 });
+    return;
+  }
   embers.push({
     ember: true,
     x: e.facing > 0 ? e.x + e.w : e.x - 12,
@@ -1040,8 +1060,17 @@ function cloneFire(e) {
     vx: e.facing * 3.3,
     life: 200,
   });
-  e.fireCool = 36;
-  audio.ember();
+}
+
+// The king's upward fire breaks the first orange stone it meets.
+function smashStone(s) {
+  const tx = Math.floor((s.x + s.w / 2) / TILE);
+  const ty = Math.floor(s.y / TILE);
+  if (tiles[ty]?.[tx] !== STONE) return;
+  clearTile(tx, ty, s.smash);
+  revealHidden(tx, ty);
+  audio.crack();
+  burst(tx * TILE + 16, ty * TILE + 16, "#e08a3c", 14, 2.6);
 }
 
 function moveClone(e) {
@@ -1050,6 +1079,8 @@ function moveClone(e) {
     e.fire += 1;
   }
   if (e.wary > 0) e.wary -= 1;
+  if (e.boss && e.summon > 0) e.summon -= 1;
+  const think = e.boss ? kingMind : cloneMind;
   if (e.falling) {
     e.vy = Math.min(MAX_FALL, e.vy + GRAVITY);
     e.y += e.vy;
@@ -1062,16 +1093,17 @@ function moveClone(e) {
   } else if (e.daze > 0) {
     e.daze -= 1;
     moveBody(e, {});
-    if (e.daze === 0) e.mind = cloneMind(e);
+    e.chant = 0;
+    if (e.daze === 0) e.mind = think(e);
   } else {
-    const dodge = e.wary <= 0 && e.grounded && cloneDodge(e);
+    const dodge = e.wary <= 0 && e.grounded && !e.chant && cloneDodge(e);
     if (dodge) {
       e.mind = dodge;
       e.wary = e.boss ? BOSS_WARY : CLONE_WARY;
     } else if (!e.grounded) e.mind = cloneMidairBlock(e) || e.mind;
     let step = e.mind.next();
     if (step.done) {
-      e.mind = cloneMind(e);
+      e.mind = think(e);
       step = e.mind.next();
     }
     moveBody(e, step.value);
@@ -1262,6 +1294,233 @@ function* cloneMind(e, rest = 0) {
   }
 }
 
+// Finds the king's cheapest way to a cell, and returns the first step of it. Every
+// step ends standing on something: along a row, up a block it may have to build, or
+// down a gap. Long drops cost a lot, so it only jumps down when there is no ladder of
+// blocks to be had. Returns null when it is already there.
+function kingStep(e, goal) {
+  const { at } = cloneMoves(e);
+  const taken = (x, y) => (door.x === x && door.y === y) || items.some((it) => it.tx === x && it.ty === y) || enemies.some((o) => o.type === "nest" && Math.floor(o.x / TILE) === x && Math.floor(o.y / TILE) === y);
+  const hero = cloneMoves(player);
+  const heroCol = hero.colOf(player);
+  const heroRow = hero.rowOf(player);
+  const start = { x: hero.colOf(e), y: hero.rowOf(e), cost: 0, step: null };
+  const best = new Map([[start.y * cols + start.x, start]]);
+  const queue = [[start]];
+  let nearest = start;
+  const away = (n) => Math.abs(n.x - goal.x) + Math.abs(n.y - goal.y);
+
+  for (let cost = 0; cost < queue.length; cost++) {
+    for (const from of queue[cost] ?? []) {
+      if (from.cost < cost || best.get(from.y * cols + from.x) !== from) continue;
+      if (away(from) < away(nearest)) nearest = from;
+      if (away(from) === 0) return from.step;
+      const { x: c, y: r } = from;
+      const add = (x, y, price, kind, dir) => {
+        const id = y * cols + x;
+        // Standing right over the hero is asking to be dropped.
+        const risk = cloak <= 0 && x === heroCol && y === heroRow - 2 && at(x, y + 1) === STONE ? 6 : 0;
+        const total = cost + price + risk + ((e.avoid.get(id) ?? 0) > e.t ? 25 : 0);
+        if ((best.get(id)?.cost ?? Infinity) <= total) return;
+        const node = { x, y, cost: total, step: from.step ?? { kind, dir, x, y, id } };
+        best.set(id, node);
+        (queue[total] ??= []).push(node);
+      };
+      for (const dir of [1, -1]) {
+        const x = c + dir;
+        const side = at(x, r);
+        const under = at(x, r + 1);
+        const above = at(x, r - 1);
+        const roof = at(c, r - 1);
+        const open = side === STONE ? 4 : 0;
+        if (side !== CEMENT) {
+          if (under !== EMPTY) add(x, r, 2 + open + (cracks[r + 1]?.[x] > 0 ? 3 : 0), "walk", dir);
+          else if (!taken(x, r + 1)) add(x, r, 6 + open, "bridge", dir);
+          if (under !== CEMENT) {
+            let land = r + 1;
+            while (at(x, land + 1) === EMPTY) land++;
+            const fall = land - r;
+            add(x, land, 3 + open + fall * 2 + (fall - 1) * 9 + (under === STONE ? 4 : 0), under === STONE ? "dig" : "drop", dir);
+          }
+        }
+        if (roof !== CEMENT && above !== CEMENT && (side !== EMPTY || !taken(x, r))) {
+          add(x, r - 1, 4 + (side === EMPTY ? 4 : 0) + (roof === STONE ? 7 : 0) + (above === STONE ? 6 : 0), "climb", dir);
+        }
+      }
+    }
+  }
+  // Walled off: get as close as it can.
+  return nearest.step;
+}
+
+// How the king thinks: shoot when there is a line to the hero, call for help when it
+// is due, and otherwise take the next step of the way there.
+function* kingMind(e, rest = 0) {
+  const { centre, colOf, rowOf, at, press, hold, land, face, walkTo, cast, jumpCast } = cloneMoves(e);
+
+  function* shoot(up) {
+    const pair = e.fury && e.fire >= 2;
+    audio.alert();
+    popups.push({ x: centre(e), y: e.y - 12, text: pair ? "!!" : "!", life: 20 });
+    if (up) e.wandPose = 34;
+    yield* hold({}, up ? 34 : 20);
+    e.aimUp = up;
+    e.low = false;
+    yield { fire: true };
+    if (pair) {
+      yield* hold({}, up ? 18 : 26);
+      e.low = true;
+      yield { fire: true };
+    }
+    e.aimUp = false;
+    yield* hold({}, 12);
+  }
+
+  function* summon() {
+    e.chant = 1;
+    audio.charge();
+    popups.push({ x: centre(e), y: e.y - 12, text: "RISE!", life: BOSS_CHANT });
+    for (; e.chant < BOSS_CHANT; e.chant++) {
+      e.wandPose = 2;
+      if (e.chant % 6 === 0) burst(centre(e), e.y, "#b79cff", 4, 2);
+      yield {};
+    }
+    e.chant = 0;
+    callMinions(e);
+    yield* hold({}, 20);
+  }
+
+  // Takes one step, or makes room for it. The next look at the room picks up from there.
+  function* take({ kind, dir, x, id }) {
+    const row = rowOf(e);
+    const col = colOf(e);
+    const failed = () => e.avoid.set(id, e.t + 240);
+    if (kind === "climb") {
+      if (at(col, row - 1) === STONE) {
+        yield { jump: true };
+        yield* land();
+        return;
+      }
+      if (at(x, row) === EMPTY) {
+        yield* cast(dir);
+        if (at(x, row) === EMPTY) return failed();
+      }
+      if (at(x, row - 1) === STONE) {
+        yield* jumpCast(dir);
+        if (at(x, row - 1) === STONE) failed();
+        return;
+      }
+      yield { jump: true, ...press(dir) };
+      yield* walkTo(x);
+      if (rowOf(e) !== row - 1) failed();
+      return;
+    }
+    if (at(x, row) === STONE) {
+      yield* cast(dir);
+      if (at(x, row) === STONE) failed();
+      return;
+    }
+    const cracked = kind === "walk" && cracks[row + 1][x] > 0;
+    if (kind === "bridge" || kind === "dig" || cracked) {
+      yield* cast(dir, true);
+      if (cracked) yield* cast(dir, true);
+      if ((at(x, row + 1) === EMPTY) !== (kind === "dig")) return failed();
+    }
+    if (kind === "drop") {
+      // Crouch at the edge first, so the jump down is plain to see.
+      yield* hold({ down: true }, 12);
+      yield* hold({}, 2);
+    }
+    yield* walkTo(x);
+    if (colOf(e) !== x) failed();
+  }
+
+  let hunch = null;
+  yield* hold({}, rest);
+  for (;;) {
+    yield* land();
+    const row = rowOf(e);
+    let col = colOf(e);
+    if (at(col, row + 1) === EMPTY) {
+      // Leaning over an edge: step back onto the block it is standing on.
+      const back = [col - 1, col + 1].find((x) => at(x, row + 1) !== EMPTY && at(x, row) === EMPTY && Math.abs(x * TILE + TILE / 2 - centre(e)) < TILE);
+      if (back !== undefined) yield* walkTo(back);
+      col = colOf(e);
+    }
+    const target = quarry();
+    const goal = { x: colOf(target), y: rowOf(target) };
+    if (!target.grounded) while (goal.y < rows - 1 && at(goal.x, goal.y + 1) === EMPTY) goal.y++;
+    const gap = colOf(target) - col;
+    const rise = row - rowOf(target);
+    const seen = cloak <= 0;
+    if (seen) hunch = null;
+
+    if (e.summon <= 0 && enemies.filter((o) => o.minion && o.alive).length < BOSS_MAX_MINIONS) {
+      yield* summon();
+      continue;
+    }
+    if (seen && e.fire > 0 && e.fireCool <= 0) {
+      let clear = rise === 0 && Math.abs(gap) >= 2 && Math.abs(gap) <= BOSS_RANGE;
+      for (let x = col + Math.sign(gap); clear && x !== col + gap; x += Math.sign(gap)) clear = at(x, row) === EMPTY;
+      if (clear) {
+        yield* face(Math.sign(gap));
+        yield* shoot(false);
+        continue;
+      }
+      // Up through the hero's own floor, but no more than that one stone.
+      let stones = 0;
+      for (let y = row - 1; y > row - rise; y--) stones += at(col, y) === CEMENT ? 9 : at(col, y) === STONE ? 1 : 0;
+      if (gap === 0 && rise >= 2 && rise <= BOSS_REACH && stones <= 1) {
+        yield* shoot(true);
+        continue;
+      }
+    }
+    let step = kingStep(e, hunch ?? goal);
+    if (!seen && !step) {
+      // The hero is invisible, and not where it last saw them: look around nearby.
+      const near = (n) => n + Math.floor(Math.random() * 13) - 6;
+      hunch = { x: Math.max(1, Math.min(cols - 2, near(goal.x))), y: Math.max(1, Math.min(rows - 2, near(goal.y))) };
+      yield* hold({}, 25);
+      step = kingStep(e, hunch);
+    }
+    if (step) yield* take(step);
+    else {
+      const near = Math.sign(centre(target) - centre(e));
+      yield near && Math.abs(centre(target) - centre(e)) > 4 && at(col + near, row) === EMPTY && at(col + near, row + 1) !== EMPTY ? press(near) : {};
+    }
+  }
+}
+
+// Helpers appear a little way from the king, never on top of the hero, and can't hurt
+// or be hurt until they have finished arriving.
+function callMinions(e) {
+  e.summon = e.fury ? BOSS_SUMMON_FURY : BOSS_SUMMON;
+  const col = Math.floor((e.x + e.w / 2) / TILE);
+  const row = Math.floor((e.y + e.h - 1) / TILE);
+  const heroCol = Math.floor((player.x + player.w / 2) / TILE);
+  const heroRow = Math.floor((player.y + player.h - 1) / TILE);
+  const alive = enemies.filter((o) => o.minion && o.alive).length;
+  const wanted = Math.min(e.fury ? 2 : 1, BOSS_MAX_MINIONS - alive);
+  for (let n = 0; n < wanted; n++) {
+    const type = BOSS_MINIONS[e.called++ % BOSS_MINIONS.length];
+    const spots = [];
+    for (let y = row - 3; y <= row + 3; y++) {
+      for (let x = col - 4; x <= col + 4; x++) {
+        if (solidAt(x, y) || (WALKERS.has(type) && !solidAt(x, y + 1))) continue;
+        if (Math.abs(x - heroCol) + Math.abs(y - heroRow) < 4 || (x === col && y === row)) continue;
+        spots.push({ x, y, far: Math.abs(x - col) + Math.abs(y - row) });
+      }
+    }
+    if (!spots.length) continue;
+    const least = Math.min(...spots.map((s) => s.far));
+    const near = spots.filter((s) => s.far <= least + 1);
+    const { x, y } = near[Math.floor(Math.random() * near.length)];
+    enemies.push(Object.assign(makeEnemy(type, x, y), { minion: true, arriving: ARRIVAL }));
+    burst(x * TILE + 16, y * TILE + 16, "#b79cff", 20, 2.4);
+  }
+  audio.fury();
+}
+
 // Horizontal shots fly at head height, so they pass over a ducking hero.
 function updateStatues() {
   for (const o of statues) {
@@ -1281,6 +1540,10 @@ function updateEnemies() {
   for (const e of enemies) {
     if (!e.alive) continue;
     e.t += 1;
+    if (e.arriving > 0) {
+      e.arriving -= 1;
+      continue;
+    }
     if (e.type === "spark") moveSpark(e);
     else if (e.type === "walker") moveWalker(e);
     else if (e.type === "kiln") moveKiln(e);
@@ -1307,7 +1570,7 @@ function updateEnemies() {
     s.life -= 1;
     if (rectHits(s.x, s.y, s.w, s.h) || s.life <= 0) s.dead = true;
     for (const e of enemies) {
-      if (s.dead || !e.alive || e.type === "nest" || (e.type === "clone" && e.falling) || e.daze > 0) continue;
+      if (s.dead || !e.alive || e.type === "nest" || (e.type === "clone" && e.falling) || e.daze > 0 || e.arriving > 0) continue;
       if (overlap(s, e)) {
         // A comet carries on until it has done all its damage.
         const damage = Math.min(s.power, e.hits ?? 1);
@@ -1327,6 +1590,7 @@ function updateEnemies() {
     s.life -= 1;
     if (rectHits(s.x, s.y, s.w, s.h) || s.life <= 0) {
       s.dead = true;
+      if (s.smash) smashStone(s);
       burst(s.x + 6, s.y + 4, "#ff4f7a", 6, 1.4);
       continue;
     }
@@ -1459,6 +1723,7 @@ function drawEntities() {
   for (const it of items) drawPickup(ctx, it, HUD_TOP);
   for (const e of enemies) {
     if (!e.alive || e.type === "nest") continue;
+    if (e.arriving > 0 && Math.floor(e.arriving / 5) % 2) continue;
     if (e.type === "clone") drawClone(ctx, e, HUD_TOP, frame);
     else drawCreature(ctx, e, HUD_TOP);
   }

@@ -176,7 +176,7 @@ In `js/demo.js`:
 3. **`js/demo.js`**: add its name to `NAMES` in `narrator()`, for the captions.
 4. Add the letter to the list at the top of `js/levels.js`, to the table above, and describe the enemy in `README.md`.
 
-The Eclipse King isn't a separate enemy: it is a clone with `boss: true`, so it shares the clone's moves. Its numbers are the `BOSS_` constants, and `woundBoss()` and `bossFalls()` hold what happens as it weakens.
+The Eclipse King isn't a separate enemy: it is a clone with `boss: true`, so it shares the clone's moves and dodges. It thinks for itself, though: `kingMind()` decides what to do next, and `kingStep()` finds the cheapest way to the hero through the blocks. To change how willing it is to build, break or jump down, change the costs there. `callMinions()` summons helpers, `woundBoss()` and `bossFalls()` hold what happens as it weakens, and its numbers are the `BOSS_` constants.
 
 ## Add an item
 

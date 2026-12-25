@@ -60,7 +60,10 @@ Fireballs defeat most enemies. Snails, kilns and beetles walk on blocks, so brea
 - **Eclipse King** (room 16): the final boss, a crowned shadow in a burning ring. The door stays sealed until it falls, even if you have the key. It does everything a clone does, but faster, with three fireballs and six hits to its name. Its strength is shown at the top of the room.
   - Falls and fireballs each count as one hit, and a comet counts as three.
   - Every second hit shakes a fire jar loose.
-  - At half strength it gets angry: it calls up a clone, and fires in pairs, one high and one low. Duck the first and jump the second, or raise a block. When the king falls, its shadow goes too.
+  - It plans its way to you, breaking, building and climbing whatever is in between. Falling only hurts it when you break the block under it.
+  - It fires upward too. That shot smashes one orange stone, so if you are standing above it when "!" appears, move.
+  - Every so often it stops and raises its staff to summon a beetle, a ghost or a moth, up to three at a time. It can't dodge while it does, so that is a good moment to strike.
+  - At half strength it gets angry: it calls up a clone, summons two helpers at once, and fires in pairs. Sideways, one is high and one low: duck the first and jump the second, or raise a block. When the king falls, everything it called goes too.
 
 ## Goal
 

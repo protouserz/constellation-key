@@ -3,7 +3,7 @@
 // Enemy start directions are fixed per room so every showing goes the same way.
 
 const TILE = 32;
-export const SEEDS = [100, 301, 101, 8, 25, 273, 261, 341, 249, 1, 17, 294, 1, 1, 1, 7];
+export const SEEDS = [100, 301, 101, 8, 25, 273, 261, 341, 249, 1, 17, 294, 1, 1, 1, 2];
 // Pauses (in frames) before each move, found by rehearsing against the enemies.
 export const WAITS = [
   [],
@@ -44,7 +44,7 @@ const ROUTES = {
   16: {
     intro: "The last room, and the Eclipse King holds the door shut.",
     moves:
-      ">5 b> c> c< >5 c> c> a> c< z< a< b< <2 h <1 18 c> c< D42 c> c< d> h c< <3 b> h c> c> z< c> >1 c> <2 c> c< D31 a< z< b< b< c> c> c> b< c> z> b< c> c> >4 b< d< <1 b< a< c< d> <1 D47 b< f> b< <1 c< b< h <1 c> c< d< d> h a< >3 c> c> c> b< c> >1 h c< c> >5 >1 <3 c< D33 b< d< b> c< 32 c< d> b< h b< d< d< b> z< <5 <1 d< a< <4 c< c< <1 z< <5 >4 z> c> <1 D35 c< d> D46 >5 >2 z> c< >5 >3 >1 b> b< z> >2 c> h >5 c< <4 c> c> >1 c> b< c> c> c< <1 c> b> d> 21 a< D37 h c> 27 51 b> h >2 >1 c> h U12 z< 10 >3 >5 >4 <5 <2 >5 c> h b< c> c< c> h U12 c> c> z< c> c> z> z> c> <1 c< <2 >1 z> >3 <3",
+      "c< c> >5 >4 >3 z< <2 c< c> c> z> d< c> U5 c< <1 50 a> 30 a< h b< c< f> >1 U12 c> c< h c> c< c< c< z< a> c< c> h c> z> <1 a< f> c> z> >4 b< D33 z> a< <2 h U3 z< b< <2 <1 c< d> h <3 b> b> z> 47 <3 c> z> <3 h c< c> c> c> c< c< >2 c< D16 c< b< c> c> >1 b> <1 c> c> c< c< <3 c< z< <4 z< <1 >1 c> c> c> D42 <1 c< c> c> c< U14 c> c> c> >5 c> c< b> c< c> >5 d< >4 <3 c< <1 a> a> d< a> c< >5 <3 d< a< h c> c< <4 7 h >5 a< c> 50 c> U14 >3 c> <3 z< c< c< U11 c> z< >2 D20 <3 >5 U14 >4 c> c> c> U8 >3 c< b> c> c< D29 >5 c> a< b> a< b< <1 z> d< c< d> >1 D40 U9 c> b< >1 c> 5 h b> z> z> D10 a< b< h b< c< D19 z< b< d> >3 53 c< >5 b< <4 d< >5 <4 51 D33 a< b< D33 h z< <2 c< z< b< z< b< c< D44 c< a< c< U8 z> c< c> c< >2 c< c< <1 c< c< h c< c> U14 z> <3 z< a< z< c< >4 >5 >4",
   },
 };
 
@@ -329,7 +329,7 @@ export function createDemo({ press, release, say = () => {}, finished = () => {}
     let key = demo.game.hasKey;
     let comets = demo.game.comets;
     let cloak = demo.game.cloak;
-    const note = (e) => before.set(e, { hits: e.hits, wary: e.wary, fire: e.fire, falling: e.falling });
+    const note = (e) => before.set(e, { hits: e.hits, wary: e.wary, fire: e.fire, falling: e.falling, chant: e.chant });
     demo.game.enemies.forEach(note);
     return () => {
       const g = demo.game;
@@ -347,6 +347,7 @@ export function createDemo({ press, release, say = () => {}, finished = () => {}
         if (e.type === "clone") {
           if (e.boss && e.hits < was.hits) say(`${how} the king! ${e.hits} to go.${e.hits <= 3 && was.hits > 3 ? " It's angry now, and it called up a shadow." : ""}`);
           else if (e.hits < was.hits) say(`${how}${was.falling ? " it" : ""}! ${["", "One more.", "Two more."][e.hits]}`);
+          else if (e.chant > 0 && !was.chant) say("The king is calling for help.");
           else if (e.wary > was.wary) say("It dodged.");
           else if (e.fire < was.fire) say("It's shooting back.");
         }
