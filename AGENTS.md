@@ -4,7 +4,7 @@ How Constellation Key is put together, and how to add rooms, enemies and items. 
 
 ## Quick start
 
-There is nothing to install or build: it is plain JavaScript modules drawing on a canvas.
+There is nothing to install or build to play it: it is plain JavaScript modules drawing on a canvas.
 
 ```bash
 python3 -m http.server 8765
@@ -25,6 +25,7 @@ Open <http://localhost:8765>. Edit a file, then reload the page. Opening `index.
 | `js/demo.js` | The self-playing demo: its moves for every room |
 | `index.html`, `demo.html`, `css/style.css` | The two pages and their look |
 | `Dockerfile`, `nginx.conf` | Hosting |
+| `eslint.config.js` | Lint rules, for `npm run lint` |
 
 ## Add a room
 
@@ -190,16 +191,17 @@ An item can also be hidden by using its name as the third value of a secret.
 
 ## Good to know
 
-- Speeds and timers count frames, and assume 60 a second. There is no frame limit yet, so the game runs faster on a 120Hz screen.
+- Speeds and timers count steps, and `loop()` in `js/game.js` runs 60 steps a second on every screen. Put anything that affects play in `update()`, never in `draw()`.
 - Positions are in pixels, and a tile is 32. `tx` and `ty` mean tile columns and rows.
 - Tags such as `?v=menu1` on imports and links make browsers fetch a new copy. When you change a file, change its tag everywhere it is used. `music.js` and the stylesheet are each used in two places.
 - Keep all art, names, rooms and music original. The game is inspired by Solomon's Key, but nothing should be copied from it.
 
 ## Before you share a change
 
-1. Play the part you changed, with no errors in the browser console.
-2. Check the demo, as described above.
-3. Update `README.md` if players would notice the change, and this file if developers would.
+1. Run `npm run lint`. It needs Node, and downloads ESLint the first time.
+2. Play the part you changed, with no errors in the browser console.
+3. Check the demo, as described above.
+4. Update `README.md` if players would notice the change, and this file if developers would.
 
 ## Hosting
 

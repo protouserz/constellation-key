@@ -1715,9 +1715,23 @@ function draw() {
   ctx.restore();
 }
 
-function loop() {
-  update();
-  draw();
+// The game always runs at 60 steps a second, however often the screen refreshes.
+const STEP = 1000 / 60;
+let lastTime = null;
+let owed = 0;
+
+function loop(now) {
+  // After a long pause, such as a hidden tab, carry on rather than catch up.
+  owed += Math.min(now - (lastTime ?? now), 100);
+  lastTime = now;
+  let moved = false;
+  // The slack keeps a 60Hz screen at one step per refresh when its timing wobbles.
+  while (owed > STEP * 0.9) {
+    update();
+    owed -= STEP;
+    moved = true;
+  }
+  if (moved) draw();
   requestAnimationFrame(loop);
 }
 

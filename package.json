@@ -5,6 +5,7 @@
   "type": "module",
   "description": "A wizard puzzle-platformer inspired by Solomon's Key.",
   "scripts": {
-    "start": "python3 -m http.server 8765"
+    "start": "python3 -m http.server 8765",
+    "lint": "npx --yes eslint@10 js"
   }
 }
