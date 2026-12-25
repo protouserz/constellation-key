@@ -10,7 +10,7 @@
       href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="css/style.css?v=big3" />
+    <link rel="stylesheet" href="css/style.css?v=menu1" />
     <style>
       #caption {
         min-height: 2.4em;
@@ -50,7 +50,7 @@
         startRoom: from - 1,
         finished: (state) => {
           const end = state === "win" ? "That's the last room." : "Out of lives.";
-          caption.textContent = `${end} Press Enter to play from room 1 yourself.`;
+          caption.textContent = `${end} Press Enter to play the game yourself.`;
         },
       });
       window.__demo = demo;

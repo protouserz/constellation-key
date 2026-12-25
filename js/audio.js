@@ -57,6 +57,10 @@ export class AudioBus {
     osc.stop(t + dur + 0.02);
   }
 
+  menu(chosen) {
+    this.tone(chosen ? 660 : 440, chosen ? 0.12 : 0.05, "square", 0.03, chosen ? 220 : 0);
+  }
+
   jump() {
     this.tone(320, 0.12, "square", 0.04, 180);
   }

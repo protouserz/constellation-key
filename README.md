@@ -10,7 +10,17 @@ python3 -m http.server 8765
 
 Open [http://localhost:8765](http://localhost:8765). To watch the game play itself, open [demo.html](http://localhost:8765/demo.html), or `demo.html?from=13` to start at a later room.
 
+## Start screen
+
+- **Start game** begins at room 1. If you have a saved game further on, it asks before replacing it.
+- **Continue** picks up at the start of the last room you reached. The game saves by itself, in your browser, each time you enter a room or lose a life. After a game over you can continue from the same room with three lives, but your score goes back to zero.
+- **Settings** changes the key for any control and turns the sound on or off. Choose a control, then press its new key. The new key replaces all of that control's old ones.
+
+Pausing also opens a menu, with Settings and a way back to the start screen.
+
 ## Controls
+
+These are the standard keys. You can change them in Settings.
 
 | Action | Keys |
 | --- | --- |
@@ -21,7 +31,7 @@ Open [http://localhost:8765](http://localhost:8765). To watch the game play itse
 | Fireball | X or K |
 | Pause | P or Esc |
 | Mute music and sound | M |
-| Start / confirm | Enter |
+| Menus | Up / Down, then Enter, or click |
 
 Standing, the wand affects the space in front of you. Ducking, it affects the space below and in front, so you can extend a ledge as you walk. Jump into orange stone twice to break it. Gray cement cannot be changed, apart from secret bricks.
 

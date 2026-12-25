@@ -149,6 +149,12 @@ canvas {
   border-radius: 8px;
 }
 
+.touch .pause {
+  align-self: start;
+  min-width: 48px;
+  min-height: 40px;
+}
+
 .touch button:active {
   background: #2a3558;
 }

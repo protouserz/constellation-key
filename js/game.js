@@ -1,5 +1,6 @@
 import { LEVELS, parseLevel } from "./levels.js?v=big2";
-import { AudioBus } from "./audio.js?v=big2";
+import { AudioBus } from "./audio.js?v=menu1";
+import { ACTIONS, canBind, defaultKeys, keyNames, layoutReady, rebind, validKeys } from "./controls.js?v=menu1";
 import { roomTheme } from "./music.js?v=big2";
 import {
   drawClone,
@@ -73,7 +74,33 @@ const STATE = {
   CLEAR: "clear",
   OVER: "over",
   WIN: "win",
+  SETTINGS: "settings",
+  CONFIRM: "confirm",
 };
+
+// The demo presses the standard keys, and leaves saved games and settings alone.
+const DEMO = Boolean(globalThis.__demo);
+const SAVE = "constellation-key-save";
+const SETTINGS = "constellation-key-settings";
+
+function readStore(name) {
+  if (DEMO) return null;
+  try {
+    return JSON.parse(localStorage.getItem(name));
+  } catch {
+    return null;
+  }
+}
+
+function writeStore(name, value) {
+  if (DEMO) return;
+  try {
+    if (value) localStorage.setItem(name, JSON.stringify(value));
+    else localStorage.removeItem(name);
+  } catch {
+    // Storage is full or blocked: the game still plays, it just won't remember.
+  }
+}
 
 let state = STATE.TITLE;
 let roomIndex = 0;
@@ -112,6 +139,20 @@ let stars = [];
 let frame = 0;
 let roomName = "";
 let roomHint = "";
+
+const settings = readStore(SETTINGS);
+let bindings = validKeys(settings?.keys) ? settings.keys : defaultKeys();
+audio.muted = Boolean(settings?.muted);
+let save = readStore(SAVE);
+if (!LEVELS[save?.room]) save = null;
+// Menus: the highlighted row, the screen behind, and the control awaiting a key.
+let cursor = save ? 1 : 0;
+let menuFrom = STATE.TITLE;
+let menuSince = 0;
+let capturing = null;
+let note = "";
+// Phones have no use for the key list, until a real key is pressed.
+let hasKeyboard = !window.matchMedia("(pointer: coarse)").matches;
 
 function resizeScreen(newCols, newRows) {
   if (newCols === cols && newRows === rows) return;
@@ -344,6 +385,38 @@ function startGame() {
   comets = 0;
   loadRoom(0);
   state = STATE.PLAY;
+  saveGame();
+}
+
+// Saved at the start of every attempt at a room, so Continue picks up there.
+function saveGame() {
+  save = { room: roomIndex, score, lives, fairies, fire, comets };
+  writeStore(SAVE, save);
+}
+
+function continueGame() {
+  ({ score, lives, fairies, fire, comets } = save);
+  loadRoom(save.room);
+  state = STATE.PLAY;
+}
+
+// Out of lives: Continue retries the same room with three more, but no score.
+function gameOver() {
+  score = 0;
+  lives = 3;
+  saveGame();
+  openMenu(STATE.OVER);
+}
+
+function winGame() {
+  save = null;
+  writeStore(SAVE, null);
+  openMenu(STATE.WIN);
+}
+
+function toTitle() {
+  loadRoom(0);
+  openMenu(STATE.TITLE, save ? 1 : 0);
 }
 
 function wandTarget(a) {
@@ -637,14 +710,15 @@ function moveBody(a, input) {
 }
 
 function updatePlayer() {
-  const either = (set, ...codes) => codes.some((c) => set.has(c));
+  // The on-screen buttons add the action itself, whatever its key is.
+  const on = (set, action) => set.has(action) || bindings[action].some((c) => set.has(c));
   moveBody(player, {
-    left: either(keys, "ArrowLeft", "KeyA"),
-    right: either(keys, "ArrowRight", "KeyD"),
-    down: either(keys, "ArrowDown", "KeyS"),
-    jump: either(pressed, "ArrowUp", "KeyW", "Space"),
-    wand: either(pressed, "KeyZ", "KeyJ"),
-    fire: either(pressed, "KeyX", "KeyK"),
+    left: on(keys, "left"),
+    right: on(keys, "right"),
+    down: on(keys, "duck"),
+    jump: on(pressed, "jump"),
+    wand: on(pressed, "wand"),
+    fire: on(pressed, "fire"),
   });
   if (player.y > rows * TILE + 20) killPlayer();
   if (invuln > 0) invuln--;
@@ -1185,11 +1259,12 @@ function update() {
     deathTimer--;
     if (deathTimer <= 0) {
       lives -= 1;
-      if (lives <= 0) state = STATE.OVER;
+      if (lives <= 0) gameOver();
       else {
         loadRoom(roomIndex, true);
         invuln = 80;
         state = STATE.PLAY;
+        saveGame();
       }
     }
   } else if (state === STATE.CLEAR) {
@@ -1197,10 +1272,11 @@ function update() {
     clearTimer--;
     // Let the room-clear tune finish before the next room starts.
     if (clearTimer <= 0 && !audio.jingleActive) {
-      if (roomIndex >= LEVELS.length - 1) state = STATE.WIN;
+      if (roomIndex >= LEVELS.length - 1) winGame();
       else {
         loadRoom(roomIndex + 1);
         state = STATE.PLAY;
+        saveGame();
       }
     }
   }
@@ -1333,6 +1409,22 @@ function drawWorld() {
   ctx.textAlign = "left";
 }
 
+function drawTitleText() {
+  ctx.fillStyle = "#f0c14a";
+  ctx.font = "18px 'Press Start 2P', monospace";
+  ctx.textAlign = "center";
+  ctx.fillText("CONSTELLATION KEY", width / 2, 96);
+  ctx.font = "22px VT323, monospace";
+  ctx.fillStyle = "#c9d4f0";
+  ctx.fillText("Create stone. Break stone. Take the key.", width / 2, 134);
+  ctx.fillText("Reach the door before the stars go dark.", width / 2, 158);
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#c9c6f2";
+  ctx.font = "18px VT323, monospace";
+  ctx.fillText(`HIGH ${String(highScore).padStart(6, "0")}`, 12, 24);
+  drawSound(448, 24);
+}
+
 function drawTitleCast() {
   const floor = 408;
   for (let x = 0; x < cols; x++) drawWall(ctx, x * TILE, floor, true, x % 2);
@@ -1355,6 +1447,233 @@ function drawTitleCast() {
   for (const c of cast) drawCreature(ctx, { ...c, t: frame }, 0);
 }
 
+const MENUS = new Set([STATE.TITLE, STATE.PAUSE, STATE.OVER, STATE.WIN, STATE.SETTINGS, STATE.CONFIRM]);
+const isMenu = () => MENUS.has(state);
+
+function openMenu(next, row = 0) {
+  // Settings and the start-over question sit on top of the menu they came from.
+  menuFrom = next === STATE.SETTINGS || next === STATE.CONFIRM ? state : next;
+  state = next;
+  cursor = row;
+  menuSince = frame;
+  capturing = null;
+  note = "";
+}
+
+function saveSettings() {
+  writeStore(SETTINGS, { keys: bindings, muted: audio.muted });
+  showHelp();
+}
+
+function toggleSound() {
+  audio.toggleMute();
+  saveSettings();
+}
+
+// The current menu: a heading, lines of text, and rows to choose from.
+function menu() {
+  const quit = { label: "QUIT TO START SCREEN", run: toTitle };
+  const openSettings = { label: "SETTINGS", run: () => openMenu(STATE.SETTINGS) };
+  if (DEMO && state === STATE.TITLE) return { lines: [], items: [{ label: "PRESS ENTER", run: startGame }] };
+  if (DEMO) {
+    const title = state === STATE.WIN ? "CONSTELLATION SEALED" : "THE LIGHT FADES";
+    return { title, lines: [], items: [{ label: "PLAY THE GAME", run: () => (location.href = "index.html") }] };
+  }
+  if (state === STATE.TITLE) {
+    return {
+      lines: [],
+      items: [
+        { label: "START GAME", run: () => (save?.room > 0 ? openMenu(STATE.CONFIRM) : startGame()) },
+        { label: save ? `CONTINUE ROOM ${save.room + 1}` : "CONTINUE", off: !save, run: continueGame },
+        openSettings,
+      ],
+    };
+  }
+  if (state === STATE.CONFIRM) {
+    return {
+      title: "START OVER?",
+      lines: [`Your saved game at room ${save.room + 1} will be replaced.`],
+      items: [
+        { label: "NO, GO BACK", run: menuBack },
+        { label: "YES, START OVER", run: startGame },
+      ],
+    };
+  }
+  if (state === STATE.PAUSE) {
+    return {
+      title: "PAUSED",
+      lines: ["If you quit, Continue restarts this room."],
+      items: [{ label: "RESUME", run: menuBack }, openSettings, quit],
+    };
+  }
+  if (state === STATE.OVER) {
+    return {
+      title: "THE LIGHT FADES",
+      lines: ["Continue from this room with a new score?"],
+      items: [{ label: `CONTINUE ROOM ${save.room + 1}`, run: continueGame }, quit],
+    };
+  }
+  if (state === STATE.WIN) {
+    return { title: "CONSTELLATION SEALED", lines: [`Final score ${score}`], items: [{ label: "BACK TO START SCREEN", run: toTitle }] };
+  }
+
+  const sound = { label: "SOUND", value: audio.muted ? "OFF" : "ON", run: toggleSound };
+  const back = { label: "BACK", run: menuBack };
+  if (!hasKeyboard) return { title: "SETTINGS", lines: ["Play with the buttons below the screen."], items: [sound, back] };
+  const controls = Object.entries(ACTIONS).map(([action, label]) => ({
+    label,
+    value: capturing === action ? "PRESS A KEY" : keyNames(bindings[action]),
+    waiting: capturing === action,
+    run: () => {
+      capturing = action;
+      note = "";
+    },
+  }));
+  const reset = {
+    label: "RESET KEYS",
+    run: () => {
+      bindings = defaultKeys();
+      saveSettings();
+      note = "All keys are back to normal.";
+    },
+  };
+  const hint = capturing ? `Press a key for ${ACTIONS[capturing].toLowerCase()}, or Esc to cancel.` : "Choose a control, then press its new key.";
+  return { title: "SETTINGS", lines: [note || hint], items: [...controls, sound, reset, back], step: 30 };
+}
+
+// Menus are laid out on a 512 x 456 screen, then scaled up in the larger rooms.
+const MENU_W = 512;
+const MENU_H = 456;
+function menuScale() {
+  const scale = Math.min(width / MENU_W, height / MENU_H);
+  return { scale, x: (width - MENU_W * scale) / 2, y: (height - MENU_H * scale) / 2 };
+}
+
+function menuLayout() {
+  const m = menu();
+  const step = m.step ?? 40;
+  if (state === STATE.TITLE) return { ...m, step, first: DEMO ? 236 : 208 };
+  const head = 44 + m.lines.length * 28;
+  const tall = head + m.items.length * step + 14;
+  const top = Math.round((MENU_H - tall) / 2);
+  return { ...m, step, top, tall, first: top + head + step / 2 };
+}
+
+function drawMenu() {
+  const m = menuLayout();
+  const at = menuScale();
+  ctx.save();
+  ctx.translate(at.x, at.y);
+  ctx.scale(at.scale, at.scale);
+  ctx.textAlign = "center";
+  if (m.title) {
+    ctx.fillStyle = "#3a4670";
+    ctx.fillRect(38, m.top - 2, 436, m.tall + 4);
+    ctx.fillStyle = "#0a0e1c";
+    ctx.fillRect(40, m.top, 432, m.tall);
+    ctx.fillStyle = "#f0c14a";
+    ctx.font = "14px 'Press Start 2P', monospace";
+    ctx.fillText(m.title, MENU_W / 2, m.top + 34);
+    ctx.fillStyle = "#c9d4f0";
+    ctx.font = "22px VT323, monospace";
+    m.lines.forEach((line, i) => ctx.fillText(line, MENU_W / 2, m.top + 62 + i * 28));
+  }
+  m.items.forEach((item, i) => {
+    const y = m.first + i * m.step;
+    const chosen = i === cursor;
+    const left = item.value === undefined ? 96 : 52;
+    if (chosen) {
+      ctx.fillStyle = "rgba(240, 193, 74, 0.16)";
+      ctx.fillRect(left, y - m.step / 2 + 2, MENU_W - left * 2, m.step - 4);
+      ctx.fillStyle = "#f0c14a";
+      for (let n = 0; n < 4; n++) ctx.fillRect(left + 8 + n * 2, y - 7 + n * 2, 2, 14 - n * 4);
+    }
+    ctx.font = "12px 'Press Start 2P', monospace";
+    ctx.fillStyle = item.off ? "#59638a" : chosen ? "#ffd86b" : "#d7e0f5";
+    if (item.value === undefined) {
+      ctx.fillText(item.label, MENU_W / 2, y + 6);
+      return;
+    }
+    ctx.textAlign = "left";
+    ctx.fillText(item.label, left + 26, y + 6);
+    ctx.textAlign = "right";
+    ctx.font = "22px VT323, monospace";
+    ctx.fillStyle = item.waiting && Math.floor(frame / 16) % 2 ? "#ff9d5c" : "#9be7ff";
+    ctx.fillText(item.value, MENU_W - left - 10, y + 7);
+    ctx.textAlign = "center";
+  });
+  ctx.restore();
+}
+
+function menuMove(by) {
+  const { items } = menu();
+  do cursor = (cursor + by + items.length) % items.length;
+  while (items[cursor].off);
+  note = "";
+  audio.menu(false);
+}
+
+function menuChoose(row = cursor) {
+  // Keys still being mashed as a run ends shouldn't skip the last screen.
+  if ((state === STATE.OVER || state === STATE.WIN) && frame - menuSince < 45) return;
+  const item = menu().items[row];
+  if (!item || item.off) return;
+  cursor = row;
+  audio.menu(true);
+  item.run();
+}
+
+function menuBack() {
+  if (state === STATE.PAUSE) state = STATE.PLAY;
+  else if (state === STATE.SETTINGS) openMenu(menuFrom, menuFrom === STATE.PAUSE ? 1 : 2);
+  else if (state === STATE.CONFIRM) openMenu(menuFrom);
+}
+
+// Menu keys never change, so a menu can always be used whatever the controls are.
+function menuKey(code, repeat = false) {
+  if (code === "ArrowUp" || code === "KeyW" || code === "jump") menuMove(-1);
+  else if (code === "ArrowDown" || code === "KeyS" || code === "duck") menuMove(1);
+  else if (repeat) return;
+  else if (["Enter", "NumpadEnter", "Space", "wand", "fire"].includes(code)) menuChoose();
+  else if (code === "Escape" || code === "pause") menuBack();
+}
+
+function captureKey(code) {
+  if (code === "Escape") {
+    capturing = null;
+    return;
+  }
+  if (!canBind(code)) {
+    note = "That key can't be used. Try another.";
+    return;
+  }
+  const swapped = rebind(bindings, capturing, code);
+  capturing = null;
+  saveSettings();
+  note = swapped ? `${ACTIONS[swapped]} is now ${keyNames(bindings[swapped])}.` : "Saved.";
+  audio.menu(true);
+}
+
+// The row under the pointer, or -1.
+function menuRowAt(e) {
+  const box = canvas.getBoundingClientRect();
+  const at = menuScale();
+  const x = (((e.clientX - box.left) / box.width) * width - at.x) / at.scale;
+  const y = (((e.clientY - box.top) / box.height) * height - at.y) / at.scale;
+  const m = menuLayout();
+  if (m.items.length === 1) return 0;
+  const row = Math.floor((y - m.first) / m.step + 0.5);
+  return x > 40 && x < MENU_W - 40 && m.items[row] ? row : -1;
+}
+
+// Keeps the line of help under the game in step with the chosen keys.
+function showHelp() {
+  const help = document.getElementById("help");
+  if (!help) return;
+  const k = (action) => keyNames(bindings[action]);
+  help.textContent = `Left: ${k("left")} · Right: ${k("right")} · Jump: ${k("jump")} · Duck: ${k("duck")} · Wand: ${k("wand")} · Fire: ${k("fire")} · Pause: ${k("pause")} / ESC · Mute: ${k("mute")}`;
+}
+
 function drawCenter(lines, y0 = Math.round(height / 2) - 48) {
   ctx.fillStyle = "rgba(5, 8, 18, 0.72)";
   ctx.fillRect(width / 2 - 216, y0 - 36, 432, 36 + lines.length * 28);
@@ -1372,24 +1691,11 @@ function draw() {
   if (shake) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
   ctx.clearRect(-8, -8, width + 16, height + 16);
 
-  if (state === STATE.TITLE) {
+  if (state === STATE.TITLE || (isMenu() && menuFrom === STATE.TITLE)) {
     drawBackdrop(0, height, 99);
     drawStars();
     drawTitleCast();
-    ctx.fillStyle = "#f0c14a";
-    ctx.font = "18px 'Press Start 2P', monospace";
-    ctx.textAlign = "center";
-    ctx.fillText("CONSTELLATION KEY", width / 2, 110);
-    ctx.font = "22px VT323, monospace";
-    ctx.fillStyle = "#c9d4f0";
-    ctx.fillText("Create stone. Break stone. Take the key.", width / 2, 152);
-    ctx.fillText("Reach the door before the stars go dark.", width / 2, 178);
-    ctx.fillStyle = "#f0c14a";
-    ctx.fillText("PRESS ENTER", width / 2, 236);
-    ctx.fillStyle = "#8b97b8";
-    ctx.fillText(`HIGH SCORE  ${String(highScore).padStart(6, "0")}`, width / 2, 268);
-    ctx.textAlign = "left";
-    drawSound(448, 24);
+    if (state === STATE.TITLE) drawTitleText();
   } else {
     drawHud();
     drawWorld();
@@ -1403,17 +1709,9 @@ function draw() {
       ctx.fillText(roomHint, width / 2, HUD_TOP + 27);
       ctx.textAlign = "left";
     }
-    if (state === STATE.PAUSE) drawCenter(["PAUSED", "Press P to resume"]);
     if (state === STATE.CLEAR) drawCenter(["SEAL RESTORED", "The door opens...", `Secrets found: ${secretsFound} of ${secretsTotal}`]);
-    if (state === STATE.OVER) drawCenter(["THE LIGHT FADES", "Press Enter to try again"]);
-    if (state === STATE.WIN) {
-      drawCenter([
-        "CONSTELLATION SEALED",
-        `Final score ${score}`,
-        "Press Enter to play again",
-      ]);
-    }
   }
+  if (isMenu()) drawMenu();
   ctx.restore();
 }
 
@@ -1423,49 +1721,73 @@ function loop() {
   requestAnimationFrame(loop);
 }
 
+const ALWAYS_OURS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"]);
+
 function onKey(e, down) {
   const code = e.code;
-  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(code)) {
-    e.preventDefault();
+  if (!down) {
+    keys.delete(code);
+    return;
   }
-  if (down) {
+  // Leave browser shortcuts, and links reached with Tab, alone.
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (code === "Enter" && e.target.closest?.("a")) return;
+  audio.unlock();
+  if (e.isTrusted) hasKeyboard = true;
+
+  if (capturing) {
+    e.preventDefault();
+    if (!e.repeat) captureKey(code);
+    return;
+  }
+  const is = (action) => bindings[action].includes(code);
+  if (ALWAYS_OURS.has(code) || Object.keys(ACTIONS).some(is)) e.preventDefault();
+  if (is("mute") && !e.repeat) toggleSound();
+  else if (isMenu()) {
+    if (state === STATE.PAUSE && is("pause") && !e.repeat) menuBack();
+    else menuKey(code, e.repeat);
+  } else if (!e.repeat) {
     if (!keys.has(code)) pressed.add(code);
     keys.add(code);
-    audio.unlock();
-    if (code === "Enter") {
-      if (state === STATE.TITLE || state === STATE.OVER || state === STATE.WIN) startGame();
-    }
-    if (code === "KeyP" || code === "Escape") {
-      if (state === STATE.PLAY) state = STATE.PAUSE;
-      else if (state === STATE.PAUSE) state = STATE.PLAY;
-    }
-    if (code === "KeyM") audio.toggleMute();
-  } else {
-    keys.delete(code);
+    if (state === STATE.PLAY && (is("pause") || code === "Escape")) openMenu(STATE.PAUSE);
   }
 }
 
 window.addEventListener("keydown", (e) => onKey(e, true));
 window.addEventListener("keyup", (e) => onKey(e, false));
-canvas.addEventListener("pointerdown", () => {
+// Phones only allow sound to start once a touch ends.
+window.addEventListener("pointerup", () => audio.unlock());
+canvas.addEventListener("pointerdown", (e) => {
   audio.unlock();
-  if (state === STATE.TITLE || state === STATE.OVER || state === STATE.WIN) startGame();
+  if (!isMenu()) return;
+  capturing = null;
+  menuChoose(menuRowAt(e));
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (!isMenu() || capturing || e.pointerType === "touch") return;
+  const row = menuRowAt(e);
+  if (row >= 0 && !menu().items[row].off) cursor = row;
 });
 
 if (touch) {
   const coarse = window.matchMedia("(pointer: coarse)").matches;
   if (coarse) touch.hidden = false;
   touch.querySelectorAll("button").forEach((btn) => {
-    const code = btn.dataset.key;
+    const action = btn.dataset.action;
     const down = (e) => {
       e.preventDefault();
       audio.unlock();
-      if (!keys.has(code)) pressed.add(code);
-      keys.add(code);
+      if (isMenu()) return menuKey(action);
+      if (action === "pause") {
+        if (state === STATE.PLAY) openMenu(STATE.PAUSE);
+        return;
+      }
+      if (!keys.has(action)) pressed.add(action);
+      keys.add(action);
     };
     const up = (e) => {
       e.preventDefault();
-      keys.delete(code);
+      keys.delete(action);
     };
     btn.addEventListener("pointerdown", down);
     btn.addEventListener("pointerup", up);
@@ -1473,6 +1795,8 @@ if (touch) {
   });
 }
 
+showHelp();
+layoutReady.then(showHelp);
 makeStars();
 loadRoom(0);
 requestAnimationFrame(loop);
