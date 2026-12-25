@@ -212,4 +212,4 @@ docker build -t constellation-key .
 docker run --rm -p 8080:80 constellation-key
 ```
 
-The live site runs on Coolify from the `main` branch. After a push, choose **Redeploy** there. A new file outside `js/` and `css/` must also be added to the `COPY` line in the `Dockerfile`.
+The live site runs on Coolify. Every push to `main` goes live by itself, usually within a minute or two, so check your change before pushing. GitHub tells Coolify about each push through a webhook, listed under **Settings > Webhooks** in the repository. If the site doesn't update, look there under **Recent Deliveries**, or choose **Redeploy** in Coolify. A new file outside `js/` and `css/` must also be added to the `COPY` line in the `Dockerfile`.
