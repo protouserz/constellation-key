@@ -368,6 +368,17 @@ const STATUE = {
 };
 
 const ITEMS = {
+  clock: [
+    "..yyyyyy..",
+    ".ywwwwwwy.",
+    "ywwwwkwwwy",
+    "ywwwkwwwwy",
+    "ywwwkkkwwy",
+    "ywwwwwwwwy",
+    ".ywwwwwwy.",
+    "..yyyyyy..",
+    "...y..y...",
+  ],
   potion: [
     "...kkk...",
     "...gwg...",

@@ -1,7 +1,7 @@
-import { LEVELS, parseLevel } from "./levels.js?v=boss1";
-import { AudioBus } from "./audio.js?v=boss1";
+import { LEVELS, parseLevel } from "./levels.js?v=frost1";
+import { AudioBus } from "./audio.js?v=frost1";
 import { ACTIONS, canBind, defaultKeys, keyNames, layoutReady, rebind, validKeys } from "./controls.js?v=menu1";
-import { roomTheme } from "./music.js?v=big2";
+import { roomTheme } from "./music.js?v=frost1";
 import {
   drawClone,
   drawCrackedWall,
@@ -16,7 +16,7 @@ import {
   drawWall,
   drawWisp,
   makeBackdrop,
-} from "./art.js?v=boss1";
+} from "./art.js?v=frost1";
 
 const TILE = 32;
 const HUD_TOP = 44;
@@ -76,6 +76,7 @@ const STATUE_GLOW = 40;
 const STATUE_AIM = { "<": [-1, 0], ">": [1, 0], "^": [0, -1], v: [0, 1] };
 const CLOAK_TIME = 600;
 const COMET_POWER = 3;
+const FREEZE_TIME = 600;
 const MAX_FIRE = 5;
 
 const audio = new AudioBus();
@@ -133,6 +134,7 @@ let fairies = 0;
 let fire = 0;
 let comets = 0;
 let cloak = 0;
+let freeze = 0;
 let lastSeen = null;
 let timeLeft = 0;
 let timeAcc = 0;
@@ -175,7 +177,7 @@ if (!LEVELS[save?.room]) save = null;
 // Where each room hides its secrets, as "column,row".
 const SECRET_SPOTS = LEVELS.map((level) => [
   ...level.secrets.map(([x, y]) => `${x},${y}`),
-  ...level.map.flatMap((line, y) => [...line].flatMap((ch, x) => ("hfbl".includes(ch) ? [`${x},${y}`] : []))),
+  ...level.map.flatMap((line, y) => [...line].flatMap((ch, x) => ("hfblt".includes(ch) ? [`${x},${y}`] : []))),
 ]);
 // How many rooms are cleared, with the best time and the secrets found in each.
 const records = readRecords();
@@ -329,6 +331,7 @@ function loadRoom(index, keepInvuln = false) {
   embers = [];
   statues = [];
   cloak = 0;
+  freeze = 0;
   particles = [];
   popups = [];
   fairy = null;
@@ -352,6 +355,7 @@ function loadRoom(index, keepInvuln = false) {
       else if (ch === "B") items.push(makeItem("bell", x, y));
       else if (ch === "V") items.push(makeItem("potion", x, y));
       else if (ch === "M") items.push(makeItem("comet", x, y));
+      else if (ch === "T") items.push(makeItem("clock", x, y));
       else if (STATUE_AIM[ch]) {
         tiles[y][x] = CEMENT;
         statues.push(makeStatue(x, y, STATUE_AIM[ch]));
@@ -361,6 +365,7 @@ function loadRoom(index, keepInvuln = false) {
       else if (ch === "f") hidden[y][x] = "fire";
       else if (ch === "b") hidden[y][x] = "bell";
       else if (ch === "l") hidden[y][x] = "life";
+      else if (ch === "t") hidden[y][x] = "clock";
       else if (ch === "S") enemies.push(makeEnemy("spark", x, y));
       else if (ch === "W") enemies.push(makeEnemy("walker", x, y));
       else if (ch === "E") enemies.push(makeEnemy("kiln", x, y));
@@ -437,6 +442,7 @@ function makeStatue(tx, ty, [dx, dy]) {
 function makeClone(tx, ty) {
   const e = { ...makeBody(tx, ty, CLONE_SPEED), type: "clone", t: 0, alive: true, hits: CLONE_HITS, daze: 0, wary: 0, fire: CLONE_FIRE, reload: 0 };
   e.facing = -1;
+  e.avoid = new Map();
   e.mind = cloneMind(e, 60);
   return e;
 }
@@ -750,6 +756,11 @@ function collectItem(it) {
     addScore(500);
     audio.cloak();
     popups.push({ x: it.x + it.w / 2, y: it.y, text: "INVISIBLE", life: 60 });
+  } else if (it.type === "clock") {
+    freeze = FREEZE_TIME;
+    addScore(500);
+    audio.freeze();
+    popups.push({ x: it.x + it.w / 2, y: it.y, text: "FROZEN", life: 60 });
   } else if (it.type === "jewel") {
     addScore(400);
     audio.collect();
@@ -860,6 +871,7 @@ function updatePlayer() {
   if (player.y > rows * TILE + 20) killPlayer();
   if (invuln > 0) invuln--;
   if (cloak > 0) cloak--;
+  if (freeze > 0) freeze--;
 
   for (const it of items) {
     it.bob += 0.12;
@@ -1214,82 +1226,98 @@ function cloneMidairBlock(e) {
   })();
 }
 
-// Decides which buttons the clone presses each frame. It hunts the hero: building
-// steps to climb, digging to get down, bridging gaps, mending cracked blocks
-// before it steps on them and shooting along a clear row.
+// Clones hunt the way the king does: they plan a route, break or build whatever is
+// in the way, and only leave a ledge on purpose. They still shoot along a clear row.
 function* cloneMind(e, rest = 0) {
   const { centre, colOf, rowOf, at, press, hold, land, face, walkTo, cast, jumpCast } = cloneMoves(e);
 
-  function* climb(dir, col, row) {
-    if (at(col, row - 1) === STONE) {
-      // Break the block overhead, just as the hero does.
-      yield { jump: true };
-      yield* land();
+  function* take({ kind, dir, x, id }) {
+    const row = rowOf(e);
+    const col = colOf(e);
+    const failed = () => e.avoid.set(id, e.t + 240);
+    if (kind === "climb") {
+      if (at(col, row - 1) === STONE) {
+        yield { jump: true };
+        yield* land();
+        return;
+      }
+      if (at(x, row) === EMPTY) {
+        yield* cast(dir);
+        if (at(x, row) === EMPTY) return failed();
+      }
+      if (at(x, row - 1) === STONE) {
+        yield* jumpCast(dir);
+        if (at(x, row - 1) === STONE) failed();
+        return;
+      }
+      yield { jump: true, ...press(dir) };
+      yield* walkTo(x);
+      if (rowOf(e) !== row - 1) failed();
       return;
     }
-    if (at(col + dir, row) === EMPTY) yield* cast(dir);
-    if (at(col + dir, row - 1) === STONE) yield* jumpCast(dir);
-    if (at(col + dir, row) === EMPTY || at(col + dir, row - 1) !== EMPTY) return;
-    yield { jump: true, ...press(dir) };
-    yield* walkTo(col + dir);
+    if (at(x, row) === STONE) {
+      yield* cast(dir);
+      if (at(x, row) === STONE) failed();
+      return;
+    }
+    const cracked = kind === "walk" && cracks[row + 1][x] > 0;
+    if (kind === "bridge" || kind === "dig" || cracked) {
+      yield* cast(dir, true);
+      if (cracked) yield* cast(dir, true);
+      if ((at(x, row + 1) === EMPTY) !== (kind === "dig")) return failed();
+    }
+    if (kind === "drop") {
+      yield* hold({ down: true }, 12);
+      yield* hold({}, 2);
+    }
+    yield* walkTo(x);
+    if (colOf(e) !== x) failed();
   }
 
+  let hunch = null;
   yield* hold({}, rest);
-  let turn = -1;
   for (;;) {
     yield* land();
-    const col = colOf(e);
     const row = rowOf(e);
-    const heroRow = rowOf(quarry());
-    const gap = colOf(quarry()) - col;
-    const near = Math.sign(centre(quarry()) - centre(e)) || turn;
-
-    let clear = heroRow === row;
-    for (let x = Math.min(col, col + gap); clear && x <= Math.max(col, col + gap); x++) clear = at(x, row) === EMPTY;
-    if (clear && cloak <= 0 && e.fire > 0 && e.fireCool <= 0 && Math.abs(gap) >= 2) {
-      yield* face(near);
-      audio.alert();
-      const pair = e.fury && e.fire >= 2;
-      popups.push({ x: centre(e), y: e.y - 12, text: pair ? "!!" : "!", life: 20 });
-      yield* hold({}, 20);
-      e.low = false;
-      yield { fire: true };
-      if (pair) {
-        yield* hold({}, 26);
-        e.low = true;
-        yield { fire: true };
-      }
-      yield* hold({}, 12);
-      continue;
+    let col = colOf(e);
+    if (at(col, row + 1) === EMPTY) {
+      const back = [col - 1, col + 1].find((x) => at(x, row + 1) !== EMPTY && at(x, row) === EMPTY && Math.abs(x * TILE + TILE / 2 - centre(e)) < TILE);
+      if (back !== undefined) yield* walkTo(back);
+      col = colOf(e);
     }
+    const target = quarry();
+    const goal = { x: colOf(target), y: rowOf(target) };
+    if (!target.grounded) while (goal.y < rows - 1 && at(goal.x, goal.y + 1) === EMPTY) goal.y++;
+    const gap = colOf(target) - col;
+    const rise = row - rowOf(target);
+    const seen = cloak <= 0;
+    if (seen) hunch = null;
 
-    // Straight above or below, keep going one way until a wall turns it round.
-    let dir = gap === 0 && heroRow !== row ? turn : near;
-    if (at(col + dir, row) === CEMENT) dir = -dir;
-    turn = dir;
-
-    if (heroRow < row) yield* climb(dir, col, row);
-    else if (at(col + dir, row) === STONE) {
-      yield* hold({}, 16);
-      yield* cast(dir);
-    } else {
-      const below = at(col + dir, row + 1);
-      const far = Math.abs(gap);
-      // The safe way down is a few tiles off, with a fireball ready for the landing.
-      // Digging right over the hero is risky, so only when it could still leap clear.
-      const ambush = e.fire > 0 && far >= 3 && far <= 5;
-      const dig = heroRow > row && below === STONE && (ambush || (far <= 1 && e.wary <= 0));
-      if (heroRow === row + 2 && at(col, row + 1) === STONE && e.wary > 0 && far <= 2) {
-        // Not ready to dodge: keep out from over the hero for now.
-        const back = -near;
-        if (at(col + back, row) === EMPTY && at(col + back, row + 1) !== EMPTY) yield* walkTo(col + back);
+    if (seen && e.fire > 0 && e.fireCool <= 0 && rise === 0 && Math.abs(gap) >= 2 && Math.abs(gap) <= 12) {
+      let clear = true;
+      for (let x = col + Math.sign(gap); clear && x !== col + gap; x += Math.sign(gap)) clear = at(x, row) === EMPTY;
+      if (clear) {
+        yield* face(Math.sign(gap));
+        audio.alert();
+        popups.push({ x: centre(e), y: e.y - 12, text: "!", life: 20 });
+        yield* hold({}, 20);
+        e.low = false;
+        yield { fire: true };
+        yield* hold({}, 12);
         continue;
       }
-      const bridge = heroRow === row && below === EMPTY;
-      const mend = below === STONE && cracks[row + 1][col + dir] > 0;
-      if (dig || bridge || mend) yield* cast(dir, true);
-      if (mend && !dig) yield* cast(dir, true);
-      yield* walkTo(col + dir);
+    }
+    let step = kingStep(e, hunch ?? goal);
+    if (!seen && !step) {
+      const near = (n) => n + Math.floor(Math.random() * 13) - 6;
+      hunch = { x: Math.max(1, Math.min(cols - 2, near(goal.x))), y: Math.max(1, Math.min(rows - 2, near(goal.y))) };
+      yield* hold({}, 25);
+      step = kingStep(e, hunch);
+    }
+    if (step) yield* take(step);
+    else {
+      const near = Math.sign(centre(target) - centre(e));
+      yield near && Math.abs(centre(target) - centre(e)) > 4 && at(col + near, row) === EMPTY && at(col + near, row + 1) !== EMPTY ? press(near) : {};
     }
   }
 }
@@ -1523,6 +1551,7 @@ function callMinions(e) {
 
 // Horizontal shots fly at head height, so they pass over a ducking hero.
 function updateStatues() {
+  if (freeze > 0) return;
   for (const o of statues) {
     o.t += 1;
     if (o.t < STATUE_BEAT) continue;
@@ -1536,9 +1565,45 @@ function updateStatues() {
   }
 }
 
+// Orange stone breaks. An ordinary fireball breaks one block and stops. A comet
+// breaks every orange block in its path and is stopped only by cement, a statue or the door.
+function shotBlocked(s) {
+  // Only a comet is stopped by the door. Ordinary fireballs already pass it.
+  const doorBox = { x: door.x * TILE + 2, y: door.y * TILE, w: 28, h: 32 };
+  if (s.comet && overlap(s, doorBox)) return true;
+  const x0 = Math.floor(s.x / TILE);
+  const y0 = Math.floor(s.y / TILE);
+  const x1 = Math.floor((s.x + s.w - 0.001) / TILE);
+  const y1 = Math.floor((s.y + s.h - 0.001) / TILE);
+  let stop = false;
+  for (let ty = y0; ty <= y1; ty++) {
+    for (let tx = x0; tx <= x1; tx++) {
+      if (tx < 0 || ty < 0 || tx >= cols || ty >= rows) {
+        stop = true;
+        continue;
+      }
+      if (tiles[ty][tx] === CEMENT) stop = true;
+      else if (tiles[ty][tx] === STONE && !s.broke?.has(ty * cols + tx)) {
+        (s.broke ??= new Set()).add(ty * cols + tx);
+        clearTile(tx, ty);
+        revealHidden(tx, ty);
+        audio.crack();
+        burst(tx * TILE + 16, ty * TILE + 16, "#e08a3c", 12, 2.2);
+        if (!s.comet) stop = true;
+      }
+    }
+  }
+  return stop;
+}
+
 function updateEnemies() {
+
   for (const e of enemies) {
     if (!e.alive) continue;
+    if (freeze > 0) {
+      if (e.type !== "nest" && !e.falling && !(e.daze > 0) && invuln <= 0 && overlap(player, e)) killPlayer();
+      continue;
+    }
     e.t += 1;
     if (e.arriving > 0) {
       e.arriving -= 1;
@@ -1568,15 +1633,14 @@ function updateEnemies() {
   for (const s of shots) {
     s.x += s.vx;
     s.life -= 1;
-    if (rectHits(s.x, s.y, s.w, s.h) || s.life <= 0) s.dead = true;
+    if (s.life <= 0 || shotBlocked(s)) s.dead = true;
     for (const e of enemies) {
       if (s.dead || !e.alive || e.type === "nest" || (e.type === "clone" && e.falling) || e.daze > 0 || e.arriving > 0) continue;
-      if (overlap(s, e)) {
-        // A comet carries on until it has done all its damage.
-        const damage = Math.min(s.power, e.hits ?? 1);
-        s.power -= damage;
-        s.dead = s.power <= 0;
-        hitEnemy(e, damage);
+      if (overlap(s, e) && !s.hit?.has(e)) {
+        (s.hit ??= new Set()).add(e);
+        // A comet hurts every enemy it passes. An ordinary fireball stops at the first.
+        hitEnemy(e, s.comet ? COMET_POWER : 1);
+        if (!s.comet) s.dead = true;
       }
     }
     if (fairy && overlap(s, fairy)) {
@@ -1641,7 +1705,7 @@ function updatePlay() {
 }
 
 function currentMusic() {
-  if (state === STATE.PLAY) return roomTheme(roomIndex);
+  if (state === STATE.PLAY) return roomTheme(roomIndex, roomIndex === LEVELS.length - 1);
   if (state === STATE.CLEAR) return "clear";
   if (state === STATE.OVER) return "over";
   if (state === STATE.WIN) return "win";
@@ -1724,8 +1788,10 @@ function drawEntities() {
   for (const e of enemies) {
     if (!e.alive || e.type === "nest") continue;
     if (e.arriving > 0 && Math.floor(e.arriving / 5) % 2) continue;
-    if (e.type === "clone") drawClone(ctx, e, HUD_TOP, frame);
+    if (freeze > 0) ctx.globalAlpha = 0.72;
+    if (e.type === "clone") drawClone(ctx, e, HUD_TOP, freeze > 0 ? 0 : frame);
     else drawCreature(ctx, e, HUD_TOP);
+    ctx.globalAlpha = 1;
   }
   for (const s of shots) drawFireball(ctx, s, HUD_TOP);
   for (const s of embers) drawFireball(ctx, s, HUD_TOP);
@@ -1783,7 +1849,7 @@ function drawHud() {
     drawIcon(ctx, i < comets ? "comet" : "fire", (width > 700 ? 56 : 44) + i * 22, height - 26);
   }
   ctx.globalAlpha = 1;
-  ctx.fillText(`FAIRIES ${fairies}`, at(190), height - 8);
+  ctx.fillText(freeze > 0 ? `FROZEN ${Math.ceil(freeze / 60)}` : `FAIRIES ${fairies}`, at(190), height - 8);
   ctx.fillText(`HIGH ${String(highScore).padStart(6, "0")}`, at(330), height - 8);
   drawSound(at(448), height - 8);
 }

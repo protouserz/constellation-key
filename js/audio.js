@@ -1,4 +1,4 @@
-import { Music } from "./music.js?v=big2";
+import { Music } from "./music.js?v=frost1";
 
 export class AudioBus {
   constructor() {
@@ -100,6 +100,11 @@ export class AudioBus {
   cloak() {
     this.tone(880, 0.3, "sine", 0.05, -500);
     setTimeout(() => this.tone(440, 0.4, "sine", 0.05, 500), 160);
+  }
+
+  freeze() {
+    this.tone(990, 0.18, "triangle", 0.05, -200);
+    setTimeout(() => this.tone(660, 0.35, "sine", 0.04, -300), 90);
   }
 
   charge() {

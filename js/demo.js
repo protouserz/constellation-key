@@ -3,7 +3,7 @@
 // Enemy start directions are fixed per room so every showing goes the same way.
 
 const TILE = 32;
-export const SEEDS = [100, 301, 101, 8, 25, 273, 261, 341, 249, 1, 17, 294, 1, 1, 1, 2];
+export const SEEDS = [100, 301, 101, 8, 25, 273, 261, 341, 249, 4, 17, 7, 1, 3, 1, 9];
 // Pauses (in frames) before each move, found by rehearsing against the enemies.
 export const WAITS = [
   [],
@@ -26,30 +26,42 @@ const FIGHT =
 
 // Rooms 13 onwards are rehearsed from start to finish.
 const ROUTES = {
+  12: {
+    intro: "Two nests, and sparks everywhere.",
+    moves:
+      ">5 c> c> U11 D39 f> b> c> a> U5 U10 >1 >1 <3 32 d< d< <1 U6 >3 c> c> z> c> c< U7 <4 <1 z< c< <2 >1 z< c< c< z> c< c> c> c> h b< U6 c> c> d> 39 b> c> h a< >1 >2 z> >2",
+  },
+  10: {
+    intro: "My shadow is back, and it knows the way.",
+    moves:
+      "f< h b> c< 36 z< d< d< >3 >4 >5 a> z> d> b> d< <4 b< <5 >1 >4 c< U12 a> z< f> c< z> h f> c< c> b< U7 <2 c< b< c< c< 13 c< f> h >3 b> >5 c> c> c> c> c>",
+  },
   13: {
     intro: "A bigger room, with stone heads that never stop firing. And my shadow is back.",
     moves:
-      "c< c> <2 c> c> c> h d> >2 d> f> >1 h b< f< h D15 c< U13 b> c< c< c< U4 c> c> <1 z< a< c> c< c> b< c< d< d< c< b> 26 c< c< d< d< >3 <2 c< z< D25 b< a> c< >2 b> c> >3 z< h >1 U4 b> >4 b> >1 c> c< h >2 D34 f< c> b< c> D22 a> z> >1 <3 z> h c< c> c> h c> c< c< <2 z> >2 d> z> >4 <1",
+      "<3 h >4 c> >1 <3 d> U10 >2 c< f> <2 c< b< b< c< c< b> h f> D16 D44 h >5 c< <5 h c> c< c< c< c> >2 d< c< c< c< c< h c< c< c> c< a< 11 <5 c< h c< <5 d< <2 d< >1 z< D19 b< D14 <3 h b> c> b> >5 d> >3 >1 c> h d< >4 >4 c< h U9 c> h z> z> c< c> c< a> c> <3 <1 >2 b< d> >2 b> d< <2",
   },
   14: {
     intro: "Three stone heads, two ghosts, a nest and my shadow.",
     moves:
-      "b> z< >5 >5 >3 b> >3 c> c> c> c< c> 10 c< h h c> z< D10 >2 D40 a> h 11 c< c< D30 <1 c< c< <1 c> c< d> >5 <1 c< d< <1 <3 D13 b< d> <4 c< c< a> f> a< b> c< c> <2 h U10 c< c< b< c> >5 <1 b< d> >5 >3 >3 >3 <1 d> b> b> b< b> D43 c> D16 D12 d> a< c> a> c> c> >5 >1 b< D43 c< >3 D28 d> 14 d> c< c> d< <3 d< b< <3 c< c< b> <2 D48 c> D11 b< b< d> <1 D35 b< c< c< c< h <2 b< z< z< b< z< >3 c> b> >4 >3 a> b> >5 c> a> c> a> c> z> d> z> >2 <5",
+      ">4 c> c< c> c< c> D22 >5 >5 21 b> >2 U9 c> c> c> z> c< c> c< b< a< d< h d> c> c< z< c< c> >1 c< h h a< c< b< b< c< c< d< <5 z< z< c< c> c< 25 a< <1 c< >2 c< c< d< c< f> a> <5 c> <1 >2 a< h c< d< z> D47 z< b< z< a< z> z> b> >4 >3 >4 z> >4 >4 c> c> c> h c> d> d> b< d> >2 <5",
   },
   15: {
     intro: "Two shadows this time, and the key is in a vault.",
     moves:
-      "U14 h h d> h c> c> z< >1 d> D40 c> c< <2 U8 d< 34 >1 D10 c< h c< D42 c> <1 c< U11 c> c> <1 c< b< D24 b> <1 z< >2 c< h U3 <3 z< <1 a> a> a> >5 <2 z> <3 h >3 c> c< <2 c> h c> <2 >1 U4 b> z> c> c> z> D30 >4 z> b> b> c> >3 c> b< d> c< U11 c> D20 <1 c< h c> h z< >3 c> z> U12 b> <5 D47 >3 D44 z> z> >4 c< z< 23 a< >1 >4 b> >5 c> >3 >2 c> c< c> U13 >3 c> c> c> >3 D48 a> d> a> 16 h h b< c> >1 h b< c< c> h d> c> b< b< <2 <2 c> D29 f< c< c> c< U13 34 <1 c< b< D13 D37 c< 36 d> c< c< c> h b> <3 c< <5 c> >3 b< c> b< <5 d> c> z> h b> 29 d> d< f> >5 z> >5 z> >4",
+      "c> c> c> a> d> c> 11 z< <2 z> d> z< b> <1 >3 d< >1 c< >3 >4 c< U13 h 41 c< <1 d> <3 a> D31 <2 >5 >1 c< c< z> c< c> U14 d< h c< c> h U11 >2 z< z< b< <3 >4 c< <5 h b< c< c< c> D38 c< c> c< c< d> c< d> 28 c> z> d< b> D23 d< <5 <2 >2 c< f< c> c< <4 D32 <2 >2 b< c> <4 <2 c< c< c> c< a< a< c> <4 c> c> b> c> c> c> c> c< c> b< c> c> c> c> >2 >5 c> b> >4 d> >1 c> >1 c> d< c> z> z> c< <1 d> >5",
   },
   16: {
     intro: "The last room, and the Eclipse King holds the door shut.",
     moves:
-      "c< c> >5 >4 >3 z< <2 c< c> c> z> d< c> U5 c< <1 50 a> 30 a< h b< c< f> >1 U12 c> c< h c> c< c< c< z< a> c< c> h c> z> <1 a< f> c> z> >4 b< D33 z> a< <2 h U3 z< b< <2 <1 c< d> h <3 b> b> z> 47 <3 c> z> <3 h c< c> c> c> c< c< >2 c< D16 c< b< c> c> >1 b> <1 c> c> c< c< <3 c< z< <4 z< <1 >1 c> c> c> D42 <1 c< c> c> c< U14 c> c> c> >5 c> c< b> c< c> >5 d< >4 <3 c< <1 a> a> d< a> c< >5 <3 d< a< h c> c< <4 7 h >5 a< c> 50 c> U14 >3 c> <3 z< c< c< U11 c> z< >2 D20 <3 >5 U14 >4 c> c> c> U8 >3 c< b> c> c< D29 >5 c> a< b> a< b< <1 z> d< c< d> >1 D40 U9 c> b< >1 c> 5 h b> z> z> D10 a< b< h b< c< D19 z< b< d> >3 53 c< >5 b< <4 d< >5 <4 51 D33 a< b< D33 h z< <2 c< z< b< z< b< c< D44 c< a< c< U8 z> c< c> c< >2 c< c< <1 c< c< h c< c> U14 z> <3 z< a< z< c< >4 >5 >4",
+      "d> >2 >2 >4 >5 c< h U4 a> c> U4 z> b> h h U11 D48 c> d< a> U6 c< c< c> c< <1 <2 <2 c< U10 c< c< c> c< c< f> U3 >1 c> f< >5 d< c< f> b< <4 U13 z> D13 36 >3 z< c< z> >4 >3 D11 c> d> >2 c> c< c> c< h c> U3 >1 a< h d> b> a< 46 >1 b> d> >2 >3 >1 h z> z> b> d< D43 <2 >5 h b< D36 <3 c< z< b< <2 12 <1 d< <2 c< c< c< c< c< b> c> c< <3 c> c< D41 U12 c> c> c< b> D25 c< c> a> a> b< h c> c< b> <5 c< c< c> D39 c< c< c> D20 h c< >2 c< c> c> c< b> D18 d< b> >5 D15 h c< b< <3 U14 <5 b< b< b< <2 c< z< h z< >2 >1 >2 >4 >1 c> >1 c> b< c> c> d> >5 b> c> >2 >5",
   },
 };
 
 // Fireballs the hero is carrying as he reaches each room, for starting part way.
 const CARRIED = [0, 0, 0, 0, 0, 1, 1, 1, 2, 3, 3, 2, 1, 0, 0, 0];
+// Comets the hero is holding when each room starts. A shot spends a comet first.
+const CARRIED_COMETS = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0];
 
 export function seededRandom(seed) {
   let s = (seed * 2654435761) >>> 0;
@@ -71,7 +83,7 @@ export function instrument(source, resolve) {
   s = s.replace(/Math\.random\(\)(?! - 0\.5\) \* shake)/g, "globalThis.__demo.random()");
   s = swap(s, 'localStorage.setItem("constellation-key-high"', 'void ("constellation-key-high"');
   s = swap(s, "  roomIndex = index;\n", "  roomIndex = index;\n  globalThis.__demo.roomLoaded(index);\n");
-  s = swap(s, "  loadRoom(0);\n  state = STATE.PLAY;", "  loadRoom(globalThis.__demo.startRoom);\n  fire = globalThis.__demo.carried();\n  state = STATE.PLAY;");
+  s = swap(s, "  loadRoom(0);\n  state = STATE.PLAY;", "  loadRoom(globalThis.__demo.startRoom);\n  fire = globalThis.__demo.carried();\n  comets = globalThis.__demo.carriedComets();\n  state = STATE.PLAY;");
   // Rooms added after the last rehearsed one are left out of the demo.
   s = swap(s, "LEVELS.length - 1", "Math.min(LEVELS.length, globalThis.__demo.rooms) - 1");
   s = swap(s, "function update() {\n", "function update() {\n  globalThis.__demo.tick();\n");
@@ -82,14 +94,14 @@ globalThis.__demo.game = {
   get room() { return roomIndex; }, get found() { return secretsFound; }, get total() { return secretsTotal; },
   get hasKey() { return hasKey; }, get lives() { return lives; }, get score() { return score; },
   get time() { return timeLeft; }, get fire() { return fire; }, get comets() { return comets; },
-  get cloak() { return cloak; }, get statues() { return statues; },
+  get cloak() { return cloak; }, get statues() { return statues; }, get freeze() { return freeze; },
 };
 `;
 }
 
 export function createDemo({ press, release, say = () => {}, finished = () => {}, seeds = SEEDS, waits = WAITS, routes = ROUTES, startRoom = 0 }) {
   const held = new Set();
-  const demo = { game: null, startRoom, rooms: seeds.length, step: 0, random: seededRandom(1), roomLoaded, tick, log: [], deaths: 0, done: false, carried };
+  const demo = { game: null, startRoom, rooms: seeds.length, step: 0, random: seededRandom(1), roomLoaded, tick, log: [], deaths: 0, done: false, carried, carriedComets };
   let attempt = 0;
   let script = null;
   let scriptRoom = -1;
@@ -98,6 +110,10 @@ export function createDemo({ press, release, say = () => {}, finished = () => {}
 
   function carried() {
     return CARRIED[demo.startRoom];
+  }
+
+  function carriedComets() {
+    return CARRIED_COMETS[demo.startRoom] ?? 0;
   }
 
   function roomLoaded(index) {
@@ -356,7 +372,9 @@ export function createDemo({ press, release, say = () => {}, finished = () => {}
       for (const e of g.enemies) if (!before.has(e) && e.alive) note(e);
       if (g.found > found) say(`Secret ${g.found} of ${g.total}.`);
       if (g.hasKey && !key) say("Got the key. Now for the door.");
-      if (g.comets > comets) say("A comet: one fireball worth three hits.");
+      if (g.freeze > 0 && !(g.wasFreeze > 0)) say("A clock! Everything stops for ten seconds.");
+      g.wasFreeze = g.freeze;
+      if (g.comets > comets) say("A comet breaks every block in its path.");
       if (g.cloak > cloak) say("Invisible! Ten seconds before they can see me again.");
       found = g.found;
       key = g.hasKey;

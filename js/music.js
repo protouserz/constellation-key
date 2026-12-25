@@ -21,7 +21,10 @@ const CHORDS = {
   E: [52, 56, 59],
   F: [41, 45, 48],
   G: [43, 47, 50],
+  Gm: [43, 46, 50],
   Am: [45, 48, 52],
+  A: [45, 49, 52],
+  Bb: [46, 50, 53],
   B: [47, 51, 54],
 };
 
@@ -110,6 +113,34 @@ const SONGS = {
       "B5 - - - . . . .",
     ],
   },
+  // The last room: slower, heavier, and in a minor key.
+  eclipse: {
+    step: 0.25,
+    loop: true,
+    lead: { wave: "square", gain: 0.036 },
+    arp: { wave: "triangle", gain: 0.024, order: [0, 2, 1, 0, 2, 1], every: 1 },
+    bass: { gain: 0.09, hits: [0, 3, 4, 7] },
+    hat: [0, 2, 4, 6],
+    chords: "Dm Dm Bb A Dm C Bb A Gm Dm A Dm Bb C A A",
+    melody: [
+      "D5 - - A4 F5 - E5 -",
+      "D5 - C5 - A4 - - .",
+      "F5 - D5 - A#4 - D5 F5",
+      "E5 - - - C#5 - E5 -",
+      "A5 - F5 - D5 - A4 -",
+      "G5 - E5 - C5 - - .",
+      "F5 - - D5 A#4 - D5 -",
+      "E5 - C#5 - A4 - - .",
+      "A#4 - D5 - G5 - - F5",
+      "A5 - - F5 D5 - - .",
+      "E5 - G5 - A5 - G5 E5",
+      "F5 - D5 - A4 - D5 -",
+      "A#4 - D5 - F5 - A5 -",
+      "G5 - E5 - C5 - E5 G5",
+      "A5 - - E5 C#5 - E5 -",
+      "D5 - - - . . . .",
+    ],
+  },
   // Room cleared: played between rooms.
   clear: {
     step: 0.12,
@@ -149,7 +180,8 @@ const SONGS = {
 };
 
 const ROOM_THEMES = ["lantern", "veils", "ascent"];
-export const roomTheme = (index) => ROOM_THEMES[Math.min(ROOM_THEMES.length - 1, Math.floor(index / 4))];
+export const roomTheme = (index, finale = false) =>
+  finale ? "eclipse" : ROOM_THEMES[Math.min(ROOM_THEMES.length - 1, Math.floor(index / 4))];
 
 // Flatten a song into { step -> [notes] } so the scheduler only has to look up.
 function compile(song) {

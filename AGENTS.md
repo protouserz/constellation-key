@@ -69,8 +69,9 @@ Inserting a room in the middle, or reordering rooms, shifts everything after it.
 | `F` | Fire jar | `N` | Nest: makes sparks, can't be destroyed |
 | `J` | Jewel | `C` | Clone: takes three hits |
 | `B` | Bell: calls a fairy | `<` `>` `^` `v` | Statue firing that way: solid, can't be destroyed |
-| `L` | Extra life | `h` `f` `b` `l` | Hidden jewel, fire jar, bell or life in empty air |
+| `L` | Extra life | `h` `f` `b` `l` `t` | Hidden jewel, fire jar, bell, life or clock in empty air |
 | `V` | Invisibility potion | `M` | Comet: a 3-damage fireball |
+| `T` | Clock: freezes every enemy for 10 seconds | `t` | Hidden clock in empty air |
 | `Q` | Eclipse King: the boss, takes six hits | | |
 
 ### Rules
@@ -84,7 +85,7 @@ Inserting a room in the middle, or reordering rooms, shifts everything after it.
 
 ### Secrets
 
-`secrets` lists `[column, row]`, counted from 0 at the top left. Each is a money bag, unless you add a third value: `[7, 6, "potion"]` or `[12, 5, "comet"]`.
+`secrets` lists `[column, row]`, counted from 0 at the top left. Each is a money bag, unless you add a third value: `[7, 6, "potion"]`, `[12, 5, "comet"]` or `[4, 8, "clock"]`.
 
 - On an outer wall `#`: that one brick becomes breakable, in two hits.
 - On orange stone `=`: break the stone.
@@ -129,7 +130,7 @@ In `js/demo.js`:
 
 1. Add moves to `ROUTES`, under the room number (counted from 1).
 2. Add a number to the end of `SEEDS`. Any will do; if an enemy keeps getting in the way, try another.
-3. Add the fireballs the hero arrives with to the end of `CARRIED`. It is only used when the demo starts at that room.
+3. Add the fireballs the hero arrives with to the end of `CARRIED`, and the comets to the end of `CARRIED_COMETS`. They are only used when the demo starts at that room.
 
 `SEEDS` sets how many rooms the demo plays, so don't skip a room. For the example room above, with `1` added to `SEEDS` and `0` to `CARRIED`:
 
@@ -188,7 +189,7 @@ An item can also be hidden by using its name as the third value of a secret.
 ## Other changes
 
 - **Sprites** are rows of letters, each a colour from `PAL`, with `.` for see-through. One letter is a 2 x 2 pixel square, so a tile is 16 x 16 letters. The dark outline is added for you.
-- **Music:** `ROOM_THEMES` in `js/music.js` gives each song four rooms, and the last song plays for all the rest. Every bar needs one chord and the same number of steps. The format is explained at the top of the file.
+- **Music:** `ROOM_THEMES` in `js/music.js` gives each song four rooms, and the last of those songs plays for the rest, except the final room, which has its own song, `eclipse`. Every bar needs one chord and the same number of steps. The format is explained at the top of the file. Note names use sharps, such as `A#4`.
 - **Controls:** add an action to both `ACTIONS` and `DEFAULT_KEYS` in `js/controls.js`, and it appears in Settings. Then read it in `updatePlayer()` with `on(keys, "name")` for a held key or `on(pressed, "name")` for a single press. Players' saved custom keys reset, because their list no longer matches. For phones, add a button with `data-action="name"` to `index.html`.
 - **Menus** are all in `menu()` in `js/game.js`. Each row has a label and what it runs.
 - **Saved data** is in the browser's `localStorage`: `constellation-key-save`, `constellation-key-settings`, `constellation-key-high` and `constellation-key-rooms`. The last one holds how many rooms are cleared, with the best time and the secrets found in each. Secrets are remembered by position, so moving one means players have to find it again.

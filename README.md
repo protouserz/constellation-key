@@ -43,7 +43,10 @@ Standing, the wand affects the space in front of you. Ducking, it affects the sp
 Every room hides money bags worth 2,000 points each, and some hide a potion or a comet instead. Some are inside orange stone. Some are in empty air: make a block there, then break it. Others are behind an outer wall brick. Ordinary walls never break, but a secret brick cracks on the first hit, from the wand or a jump from below, and opens on the second.
 
 - **Invisibility potion:** for 10 seconds enemies can't see you. Kilns, beetles and clones stop attacking on sight, and hunters head for the last place they saw you. Touching one still costs a life, and statues keep firing.
-- **Comet:** a fireball that does 3 damage. One is enough for a clone, and it can go through up to three ordinary enemies. It is fired before your ordinary fireballs.
+- **Comet:** a fireball that does 3 damage and keeps going. It breaks every orange block in its path and hurts every enemy it passes. Only cement, statues and the door stop it. It is fired before your ordinary fireballs.
+- **Clock:** freezes every enemy for 10 seconds, statues included. They can't move or shoot, but touching one still costs a life. The countdown shows where the fairy count usually is.
+
+An ordinary fireball breaks the first orange block it hits, then stops. Gray cement and statues still stop it.
 
 ## Bigger rooms
 
@@ -56,7 +59,7 @@ Fireballs defeat most enemies. Snails, kilns and beetles walk on blocks, so brea
 - **Kiln:** when it sees you ahead on its row, it stops, glows and spits an ember. Duck under it, or put a block in the way.
 - **Beetle:** when it sees you ahead on its row, it paws the ground and charges until it reaches a wall or an edge. Jump it, or put a block in the way.
 - **Statue** (rooms 13 to 16): a stone head that fires sideways, up or down on a steady beat. Its mouth glows just before each shot. Nothing destroys it, but a block stops its fireballs, and you can duck under the sideways ones. It is solid, so you can stand on it.
-- **Clone** (room 10, then rooms 13 to 15, with two at once in 15): your own shadow. It can do everything you can: jump, duck, build and break blocks, and shoot. It carries two fireballs, which slowly refill, and likes to break into a tunnel a few tiles away and fire along it. It jumps or blocks your fireballs, leaps off a block you try to break, and mends cracked blocks before crossing them. After a dodge it needs about a second before it can dodge again, so bait it, then strike. It takes three hits, from fireballs, falls or a mix. After each hit it is dazed for a moment and can't hurt you.
+- **Clone** (room 10, then rooms 13 to 15, with two at once in 15): your own shadow. It can do everything you can: jump, duck, build and break blocks, and shoot. It plans a way to you, so a wall of blocks only slows it down. It carries two fireballs, which slowly refill, and shoots along a clear row. It jumps or blocks your fireballs, and leaps off a block you try to break. After a dodge it needs about a second before it can dodge again, so bait it, then strike. It takes three hits, from fireballs, falls or a mix. After each hit it is dazed for a moment and can't hurt you. A fall only hurts it when you broke the block under it.
 - **Eclipse King** (room 16): the final boss, a crowned shadow in a burning ring. The door stays sealed until it falls, even if you have the key. It does everything a clone does, but faster, with three fireballs and six hits to its name. Its strength is shown at the top of the room.
   - Falls and fireballs each count as one hit, and a comet counts as three.
   - Every second hit shakes a fire jar loose.

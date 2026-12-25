@@ -7,10 +7,11 @@
 // Q Eclipse King (a stronger clone, takes six hits, seals the door until it falls)
 // < > ^ v statue, firing that way: solid, and cannot be destroyed
 // V invisibility potion  M comet (a fireball that does 3 damage)
-// h hidden jewel  f hidden fire  b hidden bell  l hidden life
+// T clock: freezes every enemy for 10 seconds
+// h hidden jewel  f hidden fire  b hidden bell  l hidden life  t hidden clock
 //
 // secrets: [column, row] of each hidden money bag, counted from 0 at top left.
-// Add a third value, "potion" or "comet", to hide one of those instead.
+// Add a third value, "potion", "comet" or "clock", to hide one of those instead.
 // On an outer wall it makes that one brick breakable. On orange stone, break the
 // stone. In open air, make a block there and break it.
 
@@ -204,7 +205,7 @@ export const LEVELS = [
       "################",
       "#..............#",
       "#...........C..#",
-      "#K==........==D#",
+      "#K==.....T..==D#",
       "#..............#",
       "#.FF...E.......#",
       "#....======....#",
@@ -285,7 +286,7 @@ export const LEVELS = [
     secrets: [[0, 9], [10, 3, "comet"], [23, 12], [5, 8, "potion"]],
     map: [
       "#######v#######v########",
-      "#F.....................#",
+      "#F..........T..........#",
       "#==...#..C......#....K.#",
       "#.....#.=====...#...===#",
       "#.....#.........#......#",
@@ -335,7 +336,7 @@ export const LEVELS = [
     secrets: [[0, 10], [31, 16], [12, 12, "comet"], [13, 20, "potion"], [16, 9]],
     map: [
       "########v##############v########",
-      "#..............................#",
+      "#.............T................#",
       "#.N..........##.K.##.........N.#",
       "#....====....#.===.#....====...#",
       "#............#.....#...........#",
